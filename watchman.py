@@ -1,0 +1,437 @@
+#!/usr/bin/env python3
+"""Watchman — the one thing that tells Anthony when something needs him.
+
+Reads what already exists on this Mac (the heartbeat ledger, launchd, local
+services, git state) and sends ONE phone notification when something is wrong.
+Silence means everything is fine.
+
+Uses no AI credits and installs nothing new: the phone channel is the ntfy topic
+The Room already has configured, read at runtime so the topic never lands in
+this repo.
+
+    python3 watchman.py            # check, notify if needed
+    python3 watchman.py --dry-run  # check and print, never notify or save state
+    python3 watchman.py --report   # print the full report even when all is well
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import plistlib
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+HOME = Path.home()
+ROOT = Path(__file__).resolve().parent
+CONFIG = json.loads((ROOT / "config.json").read_text())
+STATE_FILE = ROOT / "data" / "state.json"
+REPORT_FILE = ROOT / "data" / "last-report.txt"
+HEARTBEATS = HOME / "Automation" / "heartbeats.jsonl"
+LAUNCH_AGENTS = HOME / "Library" / "LaunchAgents"
+ROOM_CONFIG = HOME / "Projects" / "the-room" / "config" / "config.json"
+UID = 501
+
+NOW = datetime.now(timezone.utc)
+
+
+# ---------------------------------------------------------------- utilities
+
+
+def run(cmd: list[str], cwd: Path | None = None, timeout: int = 20) -> str:
+    """Run a command and return stdout, or '' on any failure."""
+    try:
+        p = subprocess.run(
+            cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout
+        )
+        return p.stdout
+    except (subprocess.SubprocessError, OSError):
+        return ""
+
+
+def parse_ts(raw: str) -> datetime | None:
+    """Parse every timestamp shape found in the heartbeat ledger.
+
+    The ledger genuinely contains three: '2026-07-26 15:32:23' (local),
+    '2026-07-22T14:30:07.503715+00:00', and '2026-07-18T07:29:29Z'.
+    """
+    if not raw:
+        return None
+    text = raw.strip().replace("Z", "+00:00")
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return dt.astimezone(timezone.utc) if dt.tzinfo else dt.astimezone().astimezone(timezone.utc)
+
+
+def age_hours(dt: datetime) -> float:
+    return (NOW - dt).total_seconds() / 3600.0
+
+
+def humanize(hours: float) -> str:
+    if hours < 1:
+        return f"{int(hours * 60)} minutes"
+    if hours < 48:
+        return f"{hours:.0f} hours"
+    return f"{hours / 24:.0f} days"
+
+
+def launchctl_info(label: str) -> dict:
+    """runs / last exit code / state for a LaunchAgent, or {} if not loaded."""
+    out = run(["launchctl", "print", f"gui/{UID}/{label}"])
+    if not out:
+        return {}
+    info: dict = {"loaded": True}
+    for key, pattern in (
+        ("state", r"^\s*state = (\S+)"),
+        ("runs", r"^\s*runs = (\d+)"),
+        ("last_exit", r"^\s*last exit code = (\S+)"),
+    ):
+        m = re.search(pattern, out, re.M)
+        if m:
+            info[key] = m.group(1)
+    return info
+
+
+# ------------------------------------------------------------------ checks
+
+
+def read_heartbeats() -> dict[str, dict]:
+    """Latest record per job, normalising both record formats in the ledger."""
+    latest: dict[str, dict] = {}
+    if not HEARTBEATS.exists():
+        return latest
+    for line in HEARTBEATS.read_text(errors="replace").splitlines():
+        try:
+            d = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        job = d.get("job")
+        if not job:
+            continue
+        # format A: {"job","ts","ok"}   format B: {"job","timestamp","status"}
+        ts = parse_ts(d.get("ts") or d.get("timestamp") or "")
+        if ts is None:
+            continue
+        ok = d["ok"] if "ok" in d else (d.get("status") == "ok")
+        prev = latest.get(job)
+        if prev is None or ts > prev["ts"]:
+            latest[job] = {"ts": ts, "ok": bool(ok)}
+    return latest
+
+
+def check_silent_jobs(beats: dict[str, dict], issues: list) -> None:
+    """A job that used to report and has now gone quiet."""
+    expected = CONFIG["expected_intervals_hours"]
+    for job, beat in sorted(beats.items()):
+        if job in CONFIG["ignore_jobs"]:
+            continue
+        limit = expected.get(job, CONFIG["default_max_age_hours"])
+        hrs = age_hours(beat["ts"])
+        if hrs > limit:
+            issues.append(
+                (
+                    "silent",
+                    f"{job} has not reported in {humanize(hrs)} "
+                    f"(expected at least every {humanize(limit)})",
+                )
+            )
+        elif not beat["ok"]:
+            issues.append(("failing", f"{job} reported a failure on its last run"))
+
+
+def check_missing_agents(beats: dict[str, dict], issues: list) -> None:
+    """A job that reports into the ledger but whose schedule is not loaded."""
+    for job in sorted(beats):
+        if job in CONFIG["ignore_jobs"]:
+            continue
+        label = CONFIG["job_to_label"].get(job)
+        if not label:
+            continue
+        if not launchctl_info(label):
+            issues.append(
+                ("missing", f"{job} has no loaded schedule — its LaunchAgent ({label}) is gone")
+            )
+
+
+def is_always_on(plist: Path) -> bool:
+    """True for KeepAlive daemons — the only jobs where restarts mean trouble.
+
+    An interval job like song-ingest legitimately runs every five minutes, so
+    its run count climbs by ~288 a day. Only a daemon that is meant to stay up
+    forever should ever show a rising count.
+    """
+    try:
+        with open(plist, "rb") as fh:
+            data = plistlib.load(fh)
+    except (OSError, ValueError):
+        return False
+    if data.get("StartInterval") or data.get("StartCalendarInterval"):
+        return False
+    return bool(data.get("KeepAlive")) or bool(data.get("RunAtLoad"))
+
+
+def check_launchd(state: dict, issues: list, new_state: dict) -> None:
+    """Crash loops in always-on daemons, and failed runs of scheduled jobs."""
+    prev_runs = state.get("runs", {})
+    runs_now: dict[str, int] = {}
+
+    for plist in sorted(LAUNCH_AGENTS.glob("*.plist")):
+        label = plist.stem
+        if any(label.startswith(p) for p in CONFIG["ignore_label_prefixes"]):
+            continue
+        info = launchctl_info(label)
+        if not info:
+            continue
+        runs = int(info.get("runs", 0))
+        runs_now[label] = runs
+
+        if is_always_on(plist):
+            # Compare against the previous check. A daemon that is up should
+            # not restart at all; the first check just records a baseline.
+            before = prev_runs.get(label)
+            if before is not None and runs - before >= CONFIG["crash_loop_restarts"]:
+                issues.append(
+                    (
+                        "crashloop",
+                        f"{label} restarted {runs - before:,} times since the last check "
+                        f"— it is failing and being restarted in a loop",
+                    )
+                )
+        else:
+            # A scheduled job is not running between fires, so a non-zero exit
+            # code is the result of its last real run.
+            exit_code = info.get("last_exit", "")
+            if exit_code.isdigit() and int(exit_code) != 0:
+                issues.append(("exit", f"{label} last run failed with code {exit_code}"))
+
+    new_state["runs"] = runs_now
+
+
+def check_services(issues: list) -> None:
+    """Local apps that should be answering on their port."""
+    for svc in CONFIG["services"]:
+        url = svc["url"]
+        try:
+            with urllib.request.urlopen(url, timeout=svc.get("timeout", 6)) as r:
+                if r.status >= 500:
+                    issues.append(("service", f"{svc['name']} answered with error {r.status}"))
+        except (urllib.error.URLError, OSError, ValueError):
+            issues.append(("service", f"{svc['name']} is not answering at {url}"))
+
+
+def check_big_logs(issues: list) -> None:
+    """Runaway log files — the 2.2 MB error log that nothing noticed."""
+    limit = CONFIG["log_size_mb"] * 1024 * 1024
+    seen: set[Path] = set()
+    for pattern in CONFIG["log_globs"]:
+        # patterns are relative to the home folder and may contain wildcards
+        # at any level, so glob from HOME rather than from a fixed parent.
+        for path in HOME.glob(pattern):
+            if path in seen or not path.is_file():
+                continue
+            seen.add(path)
+            try:
+                size = path.stat().st_size
+            except OSError:
+                continue
+            if size > limit:
+                issues.append(
+                    (
+                        "log",
+                        f"{path.parent.parent.name}/{path.name} has grown to "
+                        f"{size / 1024 / 1024:.1f} MB — something is writing errors in a loop",
+                    )
+                )
+
+
+def check_at_risk_work(issues: list) -> None:
+    """Work that exists only on this Mac: uncommitted or unpushed.
+
+    Reported as one summary line each. Forty projects would otherwise produce
+    forty notification lines and the message would stop being read.
+    """
+    projects = HOME / "Projects"
+    dirty_repos: list[str] = []
+    unpushed_repos: list[str] = []
+
+    for repo in sorted(p for p in projects.iterdir() if (p / ".git").is_dir()):
+        if repo.name in CONFIG["ignore_repos"]:
+            continue
+        if run(["git", "status", "--porcelain"], cwd=repo).strip():
+            dirty_repos.append(repo.name)
+        ahead = run(["git", "rev-list", "--count", "@{u}..HEAD"], cwd=repo).strip()
+        if ahead.isdigit() and int(ahead) > 0:
+            unpushed_repos.append(f"{repo.name} ({ahead})")
+
+    def summarise(names: list[str], kind: str, phrase: str) -> None:
+        if not names:
+            return
+        shown = ", ".join(names[:4])
+        more = f" and {len(names) - 4} more" if len(names) > 4 else ""
+        issues.append((kind, f"{len(names)} project(s) {phrase}: {shown}{more}"))
+
+    summarise(dirty_repos, "uncommitted", "have unsaved changes")
+    summarise(unpushed_repos, "unpushed", "have work not backed up to GitHub")
+
+
+def check_production_branches(issues: list) -> None:
+    """Only for apps documented as deployed from main (see CREATION-GUIDE)."""
+    for name in CONFIG["production_from_main"]:
+        repo = HOME / "Projects" / name
+        if not (repo / ".git").exists():
+            continue
+        head = run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=repo).strip()
+        if head in ("main", "HEAD", ""):
+            continue
+        behind = run(["git", "rev-list", "--count", f"main..{head}"], cwd=repo).strip()
+        if behind.isdigit() and int(behind) > 0:
+            issues.append(
+                (
+                    "branch",
+                    f"{name}: the live code is on branch '{head}', {behind} commits "
+                    f"ahead of main — rebuilding from main would ship an older app",
+                )
+            )
+
+
+# ------------------------------------------------------------------ output
+
+
+HEADINGS = {
+    "crashloop": "Failing in a loop",
+    "silent": "Gone quiet",
+    "missing": "Schedule missing",
+    "failing": "Reported a failure",
+    "exit": "Exited with an error",
+    "service": "Not answering",
+    "log": "Runaway log file",
+    "branch": "Live code not on main",
+    "uncommitted": "Not saved",
+    "unpushed": "Not backed up",
+}
+ORDER = list(HEADINGS)
+
+
+def build_report(issues: list) -> str:
+    if not issues:
+        return "All clear — nothing needs you."
+    lines = []
+    for kind in ORDER:
+        items = [msg for k, msg in issues if k == kind]
+        if not items:
+            continue
+        lines.append(f"{HEADINGS[kind]}:")
+        lines += [f"  • {m}" for m in items]
+        lines.append("")
+    return "\n".join(lines).strip()
+
+
+def notify(title: str, body: str, priority: str = "default") -> bool:
+    """Push to the ntfy topic The Room already has configured."""
+    try:
+        room = json.loads(ROOM_CONFIG.read_text())
+        ntfy = room.get("ntfy", {})
+    except (OSError, json.JSONDecodeError):
+        ntfy = {}
+
+    if ntfy.get("enabled") and ntfy.get("topic"):
+        url = f"{ntfy.get('server', 'https://ntfy.sh').rstrip('/')}/{ntfy['topic']}"
+        # curl, not urllib: this Mac's python.org build has no CA bundle wired
+        # up, so every https urlopen fails with CERTIFICATE_VERIFY_FAILED.
+        # curl uses the system trust store and always works here.
+        code = run([
+            "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
+            "--max-time", "15",
+            "-H", f"Title: {title}",
+            "-H", f"Priority: {priority}",
+            "-H", "Tags: eyes",
+            "-d", body,
+            url,
+        ]).strip()
+        if code.startswith("2"):
+            return True
+
+    # fall back to a desktop notification so a failure is never silent
+    run([
+        "osascript", "-e",
+        f'display notification {json.dumps(body[:200])} with title {json.dumps(title)}',
+    ])
+    return False
+
+
+def write_heartbeat(ok: bool, detail: str) -> None:
+    try:
+        with open(HOME / "Automation" / "heartbeats.jsonl", "a") as fh:
+            fh.write(json.dumps({
+                "job": "watchman",
+                "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "ok": ok,
+                "detail": detail,
+            }) + "\n")
+    except OSError:
+        pass
+
+
+# -------------------------------------------------------------------- main
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Check this Mac and report what needs Anthony.")
+    ap.add_argument("--dry-run", action="store_true", help="check and print; never notify or save")
+    ap.add_argument("--report", action="store_true", help="print the report even when all is well")
+    args = ap.parse_args()
+
+    try:
+        state = json.loads(STATE_FILE.read_text())
+    except (OSError, json.JSONDecodeError):
+        state = {}
+    new_state: dict = {}
+
+    issues: list[tuple[str, str]] = []
+    beats = read_heartbeats()
+
+    check_launchd(state, issues, new_state)
+    check_silent_jobs(beats, issues)
+    check_missing_agents(beats, issues)
+    check_services(issues)
+    check_big_logs(issues)
+    check_production_branches(issues)
+    check_at_risk_work(issues)
+
+    report = build_report(issues)
+    stamp = datetime.now().strftime("%A %d %B, %-I:%M %p")
+
+    if issues or args.report or args.dry_run:
+        print(f"Watchman — {stamp}\n")
+        print(report)
+
+    if args.dry_run:
+        print(f"\n(dry run — {len(issues)} issue(s) found, nothing sent)")
+        return 0
+
+    REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    REPORT_FILE.write_text(f"Watchman — {stamp}\n\n{report}\n")
+
+    if issues:
+        urgent = any(k in ("crashloop", "service", "missing") for k, _ in issues)
+        notify(
+            f"{len(issues)} thing{'s' if len(issues) != 1 else ''} need you",
+            report,
+            "high" if urgent else "default",
+        )
+
+    new_state["last_run"] = NOW.isoformat()
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(new_state, indent=2))
+    write_heartbeat(True, f"{len(issues)} issue(s)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

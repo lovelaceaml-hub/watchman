@@ -1,0 +1,57 @@
+{
+  "_comment": "What Watchman expects to be true. No secrets live here — the phone channel is read from The Room's own config at runtime.",
+
+  "default_max_age_hours": 30,
+
+  "expected_intervals_hours": {
+    "song-ingest": 1,
+    "church-announcements": 1,
+    "zoom-reports": 30,
+    "organize-downloads": 30,
+    "academy-quiz-sync": 30,
+    "watchman": 30,
+    "file-organizer-scan": 200,
+    "church-announcements-summary": 200,
+    "ai-system-audit": 840
+  },
+
+  "job_to_label": {
+    "song-ingest": "com.anthony.song-ingest",
+    "church-announcements": "com.anthony.church-announcements",
+    "church-announcements-summary": "com.anthony.church-announcements-summary",
+    "organize-downloads": "com.anthony.organize-downloads",
+    "zoom-reports": "com.anthony.zoom-reports",
+    "file-organizer-scan": "com.anthony.file-organizer-scan",
+    "academy-quiz-sync": "com.lvzion.academy-quiz-sync",
+    "ai-system-audit": "com.anthony.ai-system-audit",
+    "watchman": "com.anthony.watchman"
+  },
+
+  "ignore_jobs": ["com.anthony.plaud-transcribe"],
+
+  "ignore_label_prefixes": ["com.google", "us.zoom", "application.", "com.apple"],
+
+  "crash_loop_restarts": 5,
+
+  "services": [
+    { "name": "The Room", "url": "http://127.0.0.1:8091/api/status" },
+    { "name": "Personal Plaud", "url": "http://127.0.0.1:8823/" },
+    { "name": "AI Usage dashboard", "url": "http://127.0.0.1:8990/api/status" },
+    { "name": "Video Transcriber helper", "url": "http://127.0.0.1:8765/" }
+  ],
+
+  "log_size_mb": 25,
+  "log_globs": [
+    "Projects/*/data/*.log",
+    "Projects/*/logs/*.log",
+    "Projects/*/*.log",
+    "Automation/*.log",
+    "Automation/logs/*.log",
+    "logs/*.log",
+    "tools/*/logs/*.log"
+  ],
+
+  "production_from_main": ["study-room-scheduler"],
+
+  "ignore_repos": ["the-room-teamtest-FWrJoB"]
+}

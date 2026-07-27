@@ -1,0 +1,20 @@
+# Allow-list: everything is private unless it is named here.
+# New files stay out of the backup by default.
+*
+
+!.gitignore
+!README.md
+!watchman.py
+!test_watchman.py
+!config.json
+
+!docs/
+!docs/*.md
+
+!launchagent/
+!launchagent/*.plist
+
+!scripts/
+!scripts/*.sh
+
+# data/ holds run state, the last report, and the log. Never backed up.

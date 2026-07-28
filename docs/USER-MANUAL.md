@@ -81,5 +81,29 @@ Run the tests. They feed it fake failures and confirm it notices:
 cd ~/Projects/watchman && /usr/bin/python3 test_watchman.py
 ```
 
-All 21 should pass. If a message ever fails to reach your phone, Watchman falls back to a
-notification on the Mac itself, so a problem is never completely silent.
+All 31 should pass.
+
+## Where the alert actually goes
+
+Every alert goes to **two** places: a banner on this Mac, and a push to your phone. Both,
+every time — not one as a backup for the other.
+
+That is deliberate, and it was learned the hard way. On **July 27, 2026** we tested the phone
+leg properly for the first time and found it had never worked: the push server was accepting
+every message and returning success, but no phone was subscribed to the topic, so the messages
+went nowhere. Watchman had been reporting successful delivery for as long as it had existed.
+
+**The lesson: "the server accepted it" is not "someone saw it."** The Mac banner is the only
+leg this program can verify from here, so it always fires.
+
+### If alerts stop reaching your phone
+
+1. Open the **ntfy** app on your iPhone and check you are still subscribed to the topic saved
+   under `ntfy` in `~/Projects/the-room/config/config.json`.
+2. Check iOS hasn't muted notifications for ntfy (Settings → Notifications → ntfy).
+3. Ask Claude to send a test — it can confirm the message reached the server, which tells you
+   immediately whether the problem is this Mac or the phone.
+
+The heartbeat records which happened. `push accepted` means the server took it;
+`PUSH REJECTED (Mac banner only)` means it did not. Neither proves your phone rang — only you
+can confirm that.

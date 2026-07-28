@@ -356,13 +356,31 @@ def build_report(issues: list) -> str:
     return "\n".join(lines).strip()
 
 
+def desktop(title: str, body: str) -> None:
+    """A banner on the Mac. Best effort — never let this stop the run."""
+    run([
+        "osascript", "-e",
+        f'display notification {json.dumps(body[:200])} with title {json.dumps(title)}',
+    ])
+
+
 def notify(title: str, body: str, priority: str = "default") -> bool:
-    """Push to the ntfy topic The Room already has configured."""
+    """Tell Anthony. Phone via ntfy, and the Mac as well — always.
+
+    A 2xx from ntfy means the *server* accepted the message. It says nothing
+    about whether the phone is subscribed, and on July 27 2026 it was not:
+    the Watchman had been reporting successful delivery to a phone that never
+    received anything. So the Mac notification is no longer a fallback that
+    only fires when the push errors — it always fires, because it is the one
+    leg that can be verified from here.
+    """
     try:
         room = json.loads(ROOM_CONFIG.read_text())
         ntfy = room.get("ntfy", {})
     except (OSError, json.JSONDecodeError):
         ntfy = {}
+
+    desktop(title, body)
 
     if ntfy.get("enabled") and ntfy.get("topic"):
         url = f"{ntfy.get('server', 'https://ntfy.sh').rstrip('/')}/{ntfy['topic']}"
@@ -381,11 +399,6 @@ def notify(title: str, body: str, priority: str = "default") -> bool:
         if code.startswith("2"):
             return True
 
-    # fall back to a desktop notification so a failure is never silent
-    run([
-        "osascript", "-e",
-        f'display notification {json.dumps(body[:200])} with title {json.dumps(title)}',
-    ])
     return False
 
 
@@ -450,9 +463,9 @@ def main() -> int:
             report,
             "high" if urgent else "default",
         )
-        # Record whether the phone actually got it. A monitor whose own alarm
-        # fails silently is the exact problem this program exists to prevent.
-        delivery = ", phone notified" if sent else ", PHONE NOTIFY FAILED (desktop only)"
+        # "accepted" is the honest word: ntfy returning 2xx proves the server
+        # took the message, not that a phone was subscribed to receive it.
+        delivery = ", push accepted" if sent else ", PUSH REJECTED (Mac banner only)"
 
     new_state["last_run"] = NOW.isoformat()
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)

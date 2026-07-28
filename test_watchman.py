@@ -207,6 +207,36 @@ class TestCrashLoopIsCurrent(unittest.TestCase):
         self.assertNotIn("crashloop", self._check(uptime=1.0, delta=1))
 
 
+class TestNotifyAlwaysReachesTheMac(unittest.TestCase):
+    """The Mac banner must fire even when the push "succeeds".
+
+    On July 27 2026 ntfy returned 2xx for weeks while Anthony's phone was not
+    subscribed to the topic. The old code treated 2xx as delivered and skipped
+    the desktop notification entirely, so a working monitor reported nothing
+    to anybody. The banner is the only leg verifiable from this Mac.
+    """
+
+    def _notify_with(self, http_code):
+        seen = []
+        original_run, original_desktop = w.run, w.desktop
+        w.desktop = lambda title, body: seen.append("desktop")
+        w.run = lambda cmd, cwd=None, timeout=20: http_code
+        try:
+            return w.notify("t", "b"), seen
+        finally:
+            w.run, w.desktop = original_run, original_desktop
+
+    def test_desktop_fires_even_when_push_accepted(self):
+        sent, seen = self._notify_with("200")
+        self.assertTrue(sent)
+        self.assertIn("desktop", seen)
+
+    def test_desktop_fires_when_push_rejected(self):
+        sent, seen = self._notify_with("500")
+        self.assertFalse(sent)
+        self.assertIn("desktop", seen)
+
+
 class TestReport(unittest.TestCase):
     def test_all_clear_when_empty(self):
         self.assertIn("All clear", w.build_report([]))

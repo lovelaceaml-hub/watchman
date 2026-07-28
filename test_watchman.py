@@ -143,6 +143,70 @@ class TestCrashLoopDetection(unittest.TestCase):
         self.assertFalse(w.is_always_on(Path("/nonexistent/nope.plist")))
 
 
+class TestUptimeMinutes(unittest.TestCase):
+    """etime parsing — a misread here would silence a real crash loop."""
+
+    def _with_etime(self, etime):
+        original = w.run
+        w.run = lambda cmd, cwd=None, timeout=20: etime
+        try:
+            return w.uptime_minutes("1234")
+        finally:
+            w.run = original
+
+    def test_minutes_and_seconds(self):
+        self.assertAlmostEqual(self._with_etime("07:30"), 7.5, places=2)
+
+    def test_hours(self):
+        self.assertAlmostEqual(self._with_etime("09:38:30"), 578.5, places=1)
+
+    def test_days(self):
+        self.assertAlmostEqual(self._with_etime("2-01:00:00"), 2940.0, places=1)
+
+    def test_dead_process_is_negative(self):
+        """No output from ps means the process is gone — never treat that as settled."""
+        self.assertEqual(self._with_etime(""), -1.0)
+
+
+class TestCrashLoopIsCurrent(unittest.TestCase):
+    """Restarts that already stopped are history. Only shout if it is still unstable.
+
+    A service someone fixed this morning shows a large restart delta and is
+    perfectly healthy now. Reporting that every day is how a monitor teaches
+    you to ignore it.
+    """
+
+    def _check(self, uptime, delta=7):
+        issues, new_state = [], {}
+        tmp = Path(tempfile.mkdtemp())
+        plist = tmp / "com.test.daemon.plist"
+        plist.write_bytes(plistlib.dumps({"KeepAlive": True}))
+
+        originals = (w.LAUNCH_AGENTS, w.launchctl_info, w.uptime_minutes)
+        w.LAUNCH_AGENTS = tmp
+        w.launchctl_info = lambda label: {"runs": str(100 + delta), "pid": "1234"}
+        w.uptime_minutes = lambda pid: uptime
+        try:
+            w.check_launchd({"runs": {"com.test.daemon": 100}}, issues, new_state)
+        finally:
+            w.LAUNCH_AGENTS, w.launchctl_info, w.uptime_minutes = originals
+        return [k for k, _ in issues]
+
+    def test_still_restarting_is_reported(self):
+        """Up for one minute after 7 restarts — that is a live crash loop."""
+        self.assertIn("crashloop", self._check(uptime=1.0))
+
+    def test_not_running_at_all_is_reported(self):
+        self.assertIn("crashloop", self._check(uptime=-1.0))
+
+    def test_recovered_service_is_not_reported(self):
+        """Up 9 hours after this morning's restarts — recovered, not failing."""
+        self.assertNotIn("crashloop", self._check(uptime=579.0))
+
+    def test_small_delta_never_reported(self):
+        self.assertNotIn("crashloop", self._check(uptime=1.0, delta=1))
+
+
 class TestReport(unittest.TestCase):
     def test_all_clear_when_empty(self):
         self.assertIn("All clear", w.build_report([]))

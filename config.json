@@ -35,6 +35,8 @@
     "com.apple"
   ],
   "crash_loop_restarts": 5,
+  "_crash_loop_settled_comment": "Restarts that already stopped are history, not an alarm. If the service is up and has been up this long, it has recovered and is not reported.",
+  "crash_loop_settled_minutes": 30,
   "services": [
     {
       "name": "The Room",

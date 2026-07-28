@@ -91,11 +91,28 @@ def launchctl_info(label: str) -> dict:
         ("state", r"^\s*state = (\S+)"),
         ("runs", r"^\s*runs = (\d+)"),
         ("last_exit", r"^\s*last exit code = (\S+)"),
+        ("pid", r"^\s*pid = (\d+)"),
     ):
         m = re.search(pattern, out, re.M)
         if m:
             info[key] = m.group(1)
     return info
+
+
+def uptime_minutes(pid: str) -> float:
+    """How long this process has been up, in minutes. -1 if it isn't running."""
+    out = run(["ps", "-o", "etime=", "-p", str(pid)]).strip()
+    if not out:
+        return -1.0
+    # etime is [[dd-]hh:]mm:ss
+    days, _, rest = out.partition("-")
+    if not rest:
+        days, rest = "0", days
+    parts = [float(p) for p in rest.split(":")]
+    while len(parts) < 3:
+        parts.insert(0, 0.0)
+    hours, minutes, seconds = parts
+    return float(days) * 1440 + hours * 60 + minutes + seconds / 60
 
 
 # ------------------------------------------------------------------ checks
@@ -196,13 +213,20 @@ def check_launchd(state: dict, issues: list, new_state: dict) -> None:
             # not restart at all; the first check just records a baseline.
             before = prev_runs.get(label)
             if before is not None and runs - before >= CONFIG["crash_loop_restarts"]:
-                issues.append(
-                    (
-                        "crashloop",
-                        f"{label} restarted {runs - before:,} times since the last check "
-                        f"— it is failing and being restarted in a loop",
+                # ...but restarts that already ended are history, not an alarm.
+                # A service someone fixed this morning has a high delta and is
+                # perfectly healthy now. Only shout if it is still unstable:
+                # either not running, or running but too young to trust yet.
+                up = uptime_minutes(info.get("pid", "")) if info.get("pid") else -1.0
+                settled = CONFIG.get("crash_loop_settled_minutes", 30)
+                if up < 0 or up < settled:
+                    issues.append(
+                        (
+                            "crashloop",
+                            f"{label} restarted {runs - before:,} times since the last check "
+                            f"— it is failing and being restarted in a loop",
+                        )
                     )
-                )
         else:
             # A scheduled job is not running between fires, so a non-zero exit
             # code is the result of its last real run.
@@ -418,18 +442,22 @@ def main() -> int:
     REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
     REPORT_FILE.write_text(f"Watchman — {stamp}\n\n{report}\n")
 
+    delivery = ""
     if issues:
         urgent = any(k in ("crashloop", "service", "missing") for k, _ in issues)
-        notify(
+        sent = notify(
             f"{len(issues)} thing{'s' if len(issues) != 1 else ''} need you",
             report,
             "high" if urgent else "default",
         )
+        # Record whether the phone actually got it. A monitor whose own alarm
+        # fails silently is the exact problem this program exists to prevent.
+        delivery = ", phone notified" if sent else ", PHONE NOTIFY FAILED (desktop only)"
 
     new_state["last_run"] = NOW.isoformat()
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
     STATE_FILE.write_text(json.dumps(new_state, indent=2))
-    write_heartbeat(True, f"{len(issues)} issue(s)")
+    write_heartbeat(True, f"{len(issues)} issue(s){delivery}")
     return 0
 
 

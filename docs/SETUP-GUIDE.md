@@ -31,8 +31,9 @@ rm ~/Library/LaunchAgents/com.anthony.watchman.plist
 
 Edit `launchagent/com.anthony.watchman.plist` (`Hour` and `Minute`), then reinstall.
 
-7:45 was chosen so the morning message lands after the 7 AM prayer gathering and after the
-7:30 Academy Quiz sync, meaning it reflects a completed night of jobs.
+3:00 was chosen so the Morning Brief (which runs around 4 AM) reads a fresh health report
+rather than yesterday's. The trade-off: the 7 AM prayer gathering and the 7:30 Academy Quiz
+sync run *after* the check, so a failure in either is reported the following morning.
 
 ## Requirements
 

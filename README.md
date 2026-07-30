@@ -5,13 +5,13 @@ The one thing on this Mac that tells you when something needs you.
 ## Quick links
 
 - **Website:** none — it runs quietly in the background and messages your phone
-- **Status:** Live — installed 26 July 2026, runs at 7:45 every morning
+- **Status:** Live — installed 26 July 2026, runs at 3:00 every morning
 - **See the current state any time:** `/usr/bin/python3 ~/Projects/watchman/watchman.py --report`
 - **Docs:** [User Manual](docs/USER-MANUAL.md) · [Setup Guide](docs/SETUP-GUIDE.md) · [Creation Guide](docs/CREATION-GUIDE.md)
 
 ## What it does
 
-Every morning at 7:45 it checks this Mac and sends **one** message to your phone — but only
+Every morning at 3:00 it checks this Mac and sends **one** message to your phone — but only
 if something is wrong. **Silence means everything is fine.** It never sends a "nothing to
 report" message, because a notification you learn to ignore is worse than none.
 

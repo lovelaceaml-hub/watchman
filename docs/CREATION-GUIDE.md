@@ -67,7 +67,7 @@ LaunchAgent was missing.
 watchman.py       the whole check — standard library only
 config.json       what to expect; no secrets
 test_watchman.py  21 tests, run with /usr/bin/python3 test_watchman.py
-launchagent/      the 7:45 AM schedule
+launchagent/      the 3:00 AM schedule
 scripts/install.sh  refuses to schedule a check that does not run
 data/             state, last report, log — all gitignored
 ```

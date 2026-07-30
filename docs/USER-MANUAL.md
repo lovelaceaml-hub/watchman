@@ -4,7 +4,7 @@
 
 Nothing. It is already running.
 
-At 7:45 each morning it checks the Mac. If everything is fine, you hear nothing. If something
+At 3:00 each morning it checks the Mac. If everything is fine, you hear nothing. If something
 needs you, one message arrives on your phone — the same place The Room's messages arrive.
 
 ## Reading the message

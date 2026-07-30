@@ -17,8 +17,8 @@
   <!-- Two checks a day:
        3:00 AM — early enough that the Morning Brief (about 4 AM) reads a fresh
                  health report instead of yesterday's.
-       8:00 AM — after the 7 AM prayer gathering and the 7:30 academy sync, so a
-                 failure in either is caught the same morning, not the next one. -->
+       8:00 AM — after the 7:30 academy quiz sync, so a failure there is caught
+                 the same morning rather than the next one. -->
   <key>StartCalendarInterval</key>
   <array>
     <dict>

@@ -35,8 +35,9 @@ There are two checks a day, and each covers what the other cannot:
 
 - **3:00 AM** — early enough that the Morning Brief (around 4 AM) reads a fresh health report
   rather than yesterday's.
-- **8:00 AM** — after the 7 AM prayer gathering and the 7:30 Academy Quiz sync, so a failure in
-  either is caught the same morning instead of the next one.
+- **8:00 AM** — after the 7:30 Academy Quiz sync, so a failure there is caught the same morning
+  instead of the next one. (The GroupMe prayer post runs at 7 PM and lives in Firebase, not on
+  this Mac, so no check time can cover it — see the note below.)
 
 To add or remove a time, edit the `StartCalendarInterval` array — each `<dict>` inside it is
 one scheduled run.

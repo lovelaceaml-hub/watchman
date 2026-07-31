@@ -13,7 +13,8 @@
     "ai-system-audit": 840,
     "projects-map": 30,
     "church-data-backup": 30,
-    "family-budget-backup": 30
+    "family-budget-backup": 30,
+    "docs-scout-daily": 30
   },
   "job_to_label": {
     "song-ingest": "com.anthony.song-ingest",
@@ -27,7 +28,8 @@
     "watchman": "com.anthony.watchman",
     "projects-map": "com.anthony.projects-map",
     "church-data-backup": "com.anthony.church-data-backup",
-    "family-budget-backup": "com.family.budget.cloud-backup"
+    "family-budget-backup": "com.family.budget.cloud-backup",
+    "docs-scout-daily": "com.anthony.docs-scout-daily"
   },
   "ignore_jobs": [
     "com.anthony.plaud-transcribe"

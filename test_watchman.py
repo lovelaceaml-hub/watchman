@@ -102,6 +102,55 @@ class TestSilentJobDetection(unittest.TestCase):
         w.check_silent_jobs({"song-ingest": {"ts": hours_ago(0.1), "ok": False}}, issues)
         self.assertEqual(issues[0][0], "failing")
 
+    def test_known_degraded_optional_legs_do_not_make_a_healthy_schedule_red(self):
+        """Launchd's exit code remains the failure signal for these jobs."""
+        issues = []
+        w.check_silent_jobs(
+            {
+                "docs-scout-weekly": {"ts": hours_ago(0.1), "ok": False},
+                "ai-system-audit": {"ts": hours_ago(0.1), "ok": False},
+            },
+            issues,
+        )
+        self.assertEqual(issues, [])
+
+    def test_ignored_heartbeat_jobs_still_report_staleness(self):
+        issues = []
+        w.check_silent_jobs(
+            {"docs-scout-weekly": {"ts": hours_ago(201), "ok": False}},
+            issues,
+        )
+        self.assertEqual(issues[0][0], "silent")
+
+    def test_ignored_heartbeat_jobs_still_require_a_loaded_schedule(self):
+        issues = []
+        original = w.launchctl_info
+        w.launchctl_info = lambda label: {}
+        try:
+            w.check_missing_agents(
+                {"ai-system-audit": {"ts": hours_ago(0.1), "ok": False}},
+                issues,
+            )
+        finally:
+            w.launchctl_info = original
+        self.assertEqual(issues[0][0], "missing")
+
+    def test_ignored_heartbeat_jobs_still_report_nonzero_launchd_exit(self):
+        issues, new_state = [], {}
+        tmp = Path(tempfile.mkdtemp())
+        plist = tmp / "com.anthony.docs-scout-weekly.plist"
+        plist.write_bytes(
+            plistlib.dumps({"Label": plist.stem, "StartCalendarInterval": {"Weekday": 1}})
+        )
+        original_agents, original_info = w.LAUNCH_AGENTS, w.launchctl_info
+        w.LAUNCH_AGENTS = tmp
+        w.launchctl_info = lambda label: {"runs": "1", "last_exit": "1"}
+        try:
+            w.check_launchd({}, issues, new_state)
+        finally:
+            w.LAUNCH_AGENTS, w.launchctl_info = original_agents, original_info
+        self.assertEqual(issues[0][0], "exit")
+
     def test_ignored_job_is_not_reported(self):
         issues = []
         w.check_silent_jobs(

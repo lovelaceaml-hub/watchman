@@ -61,12 +61,20 @@ the next run notices its own gap — and `check_missing_agents` notices if its s
 removed. This was verified: before installing the schedule, it correctly reported that its own
 LaunchAgent was missing.
 
+**A heartbeat warning is not always a process failure.** `docs-scout-weekly` can finish its
+briefs while its optional Google Drive archive mirror is unavailable, and the monthly
+`ai-system-audit` can record `attention` for findings that are already resolved on the next
+read. Those two jobs are listed in `heartbeat_failure_ignored_jobs`: Watchman still reports
+their silence, a missing LaunchAgent, or a non-zero LaunchAgent exit code, but it does not
+re-alert on the old optional-leg/status line. This keeps a healthy schedule green without
+discarding the stronger runtime signals.
+
 ## Layout
 
 ```
 watchman.py       the whole check — standard library only
 config.json       what to expect; no secrets
-test_watchman.py  21 tests, run with /usr/bin/python3 test_watchman.py
+test_watchman.py  35 tests, run with /usr/bin/python3 test_watchman.py
 launchagent/      the 3:00 AM and 8:00 AM schedule
 scripts/install.sh  refuses to schedule a check that does not run
 data/             state, last report, log — all gitignored

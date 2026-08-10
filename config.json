@@ -36,6 +36,10 @@
   "ignore_jobs": [
     "com.anthony.plaud-transcribe"
   ],
+  "heartbeat_failure_ignored_jobs": [
+    "docs-scout-weekly",
+    "ai-system-audit"
+  ],
   "ignore_label_prefixes": [
     "com.google",
     "us.zoom",

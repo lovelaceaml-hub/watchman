@@ -158,7 +158,15 @@ def check_silent_jobs(beats: dict[str, dict], issues: list) -> None:
                     f"(expected at least every {humanize(limit)})",
                 )
             )
-        elif not beat["ok"]:
+        # These two jobs deliberately use a non-zero heartbeat for a degraded
+        # *optional leg* (the weekly Drive mirror and the audit's findings),
+        # while their LaunchAgent exits successfully. Their launchd exit code
+        # remains the authoritative failure signal; otherwise an old warning
+        # would make every later healthy run look broken.
+        elif (
+            not beat["ok"]
+            and job not in CONFIG.get("heartbeat_failure_ignored_jobs", [])
+        ):
             issues.append(("failing", f"{job} reported a failure on its last run"))
 
 

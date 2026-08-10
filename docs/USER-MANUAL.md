@@ -70,6 +70,10 @@ private addresses in it:
   Study Rooms is listed, because the Preaching and Academy Quiz side branches are deliberate
   previews and flagging them would be wrong.
 - **`ignore_jobs`** — jobs that are retired and should not be reported as quiet.
+- **`heartbeat_failure_ignored_jobs`** — `docs-scout-weekly` and `ai-system-audit` can record
+  an optional archive/status warning even when their LaunchAgent completed successfully. Their
+  silence, missing schedule, and non-zero LaunchAgent exit are still reported; only that
+  non-runtime heartbeat classification is ignored.
 
 After editing, check it still works: `/usr/bin/python3 ~/Projects/watchman/watchman.py --dry-run`
 
@@ -81,7 +85,7 @@ Run the tests. They feed it fake failures and confirm it notices:
 cd ~/Projects/watchman && /usr/bin/python3 test_watchman.py
 ```
 
-All 31 should pass.
+All 35 should pass.
 
 ## Where the alert actually goes
 

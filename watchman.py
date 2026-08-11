@@ -32,6 +32,9 @@ CONFIG = json.loads((ROOT / "config.json").read_text())
 STATE_FILE = ROOT / "data" / "state.json"
 REPORT_FILE = ROOT / "data" / "last-report.txt"
 HEARTBEATS = HOME / "Automation" / "heartbeats.jsonl"
+HEARTBEAT_ARCHIVE_DIR = Path(
+    CONFIG.get("heartbeat_archive_dir", HOME / ".claude" / "backups" / "watchman-heartbeats")
+).expanduser()
 LAUNCH_AGENTS = HOME / "Library" / "LaunchAgents"
 ROOM_CONFIG = HOME / "Projects" / "the-room" / "config" / "config.json"
 UID = 501
@@ -118,28 +121,73 @@ def uptime_minutes(pid: str) -> float:
 # ------------------------------------------------------------------ checks
 
 
-def read_heartbeats() -> dict[str, dict]:
-    """Latest record per job, normalising both record formats in the ledger."""
+def latest_heartbeat_records() -> dict[str, dict]:
+    """Latest full record per job across current and retained ledgers."""
     latest: dict[str, dict] = {}
-    if not HEARTBEATS.exists():
-        return latest
-    for line in HEARTBEATS.read_text(errors="replace").splitlines():
-        try:
-            d = json.loads(line)
-        except json.JSONDecodeError:
+    archives = sorted(HEARTBEAT_ARCHIVE_DIR.glob(f"{HEARTBEATS.stem}-*.jsonl"))
+    for ledger in [*archives, HEARTBEATS]:
+        if not ledger.exists():
             continue
-        job = d.get("job")
-        if not job:
-            continue
-        # format A: {"job","ts","ok"}   format B: {"job","timestamp","status"}
-        ts = parse_ts(d.get("ts") or d.get("timestamp") or "")
-        if ts is None:
-            continue
-        ok = d["ok"] if "ok" in d else (d.get("status") == "ok")
-        prev = latest.get(job)
-        if prev is None or ts > prev["ts"]:
-            latest[job] = {"ts": ts, "ok": bool(ok)}
+        for line in ledger.read_text(errors="replace").splitlines():
+            try:
+                d = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            job = d.get("job")
+            if not job:
+                continue
+            # format A: {"job","ts","ok"}   format B: {"job","timestamp","status"}
+            ts = parse_ts(d.get("ts") or d.get("timestamp") or "")
+            if ts is None:
+                continue
+            ok = d["ok"] if "ok" in d else (d.get("status") == "ok")
+            prev = latest.get(job)
+            if prev is None or ts > prev["ts"]:
+                latest[job] = {"ts": ts, "ok": bool(ok), "line": line}
     return latest
+
+
+def read_heartbeats() -> dict[str, dict]:
+    """Latest health per job, normalising both record formats in the ledgers."""
+    return {
+        job: {"ts": record["ts"], "ok": record["ok"]}
+        for job, record in latest_heartbeat_records().items()
+    }
+
+
+def rotate_heartbeats() -> Path | None:
+    """Cap the shared ledger while retaining enough history for health checks."""
+    if not HEARTBEATS.exists():
+        return None
+    maximum = int(CONFIG.get("heartbeat_log_max_bytes", 1_000_000))
+    if HEARTBEATS.stat().st_size <= maximum:
+        return None
+
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    HEARTBEAT_ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
+    archive = HEARTBEAT_ARCHIVE_DIR / f"{HEARTBEATS.stem}-{stamp}.jsonl"
+    suffix = 1
+    while archive.exists():
+        archive = HEARTBEAT_ARCHIVE_DIR / f"{HEARTBEATS.stem}-{stamp}-{suffix}.jsonl"
+        suffix += 1
+
+    # Carry the newest record for every job into the fresh ledger before old
+    # archives are pruned. Otherwise a job that stays dead long enough could
+    # disappear from monitoring when its only historical archive expires.
+    latest = latest_heartbeat_records()
+    mode = HEARTBEATS.stat().st_mode & 0o777
+    HEARTBEATS.replace(archive)
+    HEARTBEATS.touch(mode=mode)
+    with HEARTBEATS.open("a") as fh:
+        for job in sorted(latest):
+            fh.write(latest[job]["line"].rstrip("\n") + "\n")
+    HEARTBEATS.chmod(mode)
+
+    keep = int(CONFIG.get("heartbeat_log_archives", 5))
+    archives = sorted(HEARTBEAT_ARCHIVE_DIR.glob(f"{HEARTBEATS.stem}-*.jsonl"), reverse=True)
+    for expired in archives[keep:]:
+        expired.unlink()
+    return archive
 
 
 def check_silent_jobs(beats: dict[str, dict], issues: list) -> None:
@@ -248,13 +296,29 @@ def check_launchd(state: dict, issues: list, new_state: dict) -> None:
 def check_services(issues: list) -> None:
     """Local apps that should be answering on their port."""
     for svc in CONFIG["services"]:
-        url = svc["url"]
-        try:
-            with urllib.request.urlopen(url, timeout=svc.get("timeout", 6)) as r:
-                if r.status >= 500:
-                    issues.append(("service", f"{svc['name']} answered with error {r.status}"))
-        except (urllib.error.URLError, OSError, ValueError):
-            issues.append(("service", f"{svc['name']} is not answering at {url}"))
+        urls = svc.get("urls") or [svc["url"]]
+        healthy = False
+        for url in urls:
+            try:
+                with urllib.request.urlopen(url, timeout=svc.get("timeout", 6)) as response:
+                    if response.status >= 500:
+                        continue
+                    prefix = svc.get("expected_server_prefix")
+                    if prefix and not response.headers.get("Server", "").startswith(prefix):
+                        continue
+                    expected_json = svc.get("expected_json")
+                    if expected_json:
+                        body = json.loads(response.read(4096))
+                        if not isinstance(body, dict) or any(
+                            body.get(key) != value for key, value in expected_json.items()
+                        ):
+                            continue
+                    healthy = True
+                    break
+            except (json.JSONDecodeError, urllib.error.URLError, OSError, ValueError):
+                continue
+        if not healthy:
+            issues.append(("service", f"{svc['name']} is not answering at {', '.join(urls)}"))
 
 
 def check_big_logs(issues: list) -> None:
@@ -412,7 +476,7 @@ def notify(title: str, body: str, priority: str = "default") -> bool:
 
 def write_heartbeat(ok: bool, detail: str) -> None:
     try:
-        with open(HOME / "Automation" / "heartbeats.jsonl", "a") as fh:
+        with open(HEARTBEATS, "a") as fh:
             fh.write(json.dumps({
                 "job": "watchman",
                 "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -439,6 +503,8 @@ def main() -> int:
     new_state: dict = {}
 
     issues: list[tuple[str, str]] = []
+    if not args.dry_run:
+        rotate_heartbeats()
     beats = read_heartbeats()
 
     check_launchd(state, issues, new_state)

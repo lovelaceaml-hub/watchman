@@ -29,6 +29,12 @@ It checks seven things:
 | Not saved / not backed up | Work that exists only on this Mac |
 
 It also warns if a live app's code is sitting on a branch instead of `main`.
+The shared heartbeat ledger rotates automatically at 1 MB, keeps five dated
+archives outside Git in `/Users/anthony/.claude/backups/watchman-heartbeats`,
+and reads those archives so a rotation never erases the latest known
+health. Services with approved fallback ports are healthy only when their own
+identified endpoint answers, so two helpers sharing a port range cannot mask
+each other's failure.
 
 ## Why it exists
 

@@ -11,6 +11,7 @@ because everything is fine.
 import plistlib
 import tempfile
 import unittest
+import urllib.error
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -82,6 +83,61 @@ class TestHeartbeatNormalising(unittest.TestCase):
             '{"job":"x","ts":"2026-07-26 10:00:00","ok":true}',
         ])
         self.assertEqual(set(beats), {"x"})
+
+
+class TestHeartbeatRotation(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.original_heartbeats = w.HEARTBEATS
+        self.original_archive_dir = w.HEARTBEAT_ARCHIVE_DIR
+        self.original_config = dict(w.CONFIG)
+        w.HEARTBEATS = self.tmp / "heartbeats.jsonl"
+        w.HEARTBEAT_ARCHIVE_DIR = self.tmp / "archives"
+        w.CONFIG["heartbeat_log_max_bytes"] = 100
+        w.CONFIG["heartbeat_log_archives"] = 2
+
+    def tearDown(self):
+        w.HEARTBEATS = self.original_heartbeats
+        w.HEARTBEAT_ARCHIVE_DIR = self.original_archive_dir
+        w.CONFIG.clear()
+        w.CONFIG.update(self.original_config)
+
+    def test_oversized_ledger_rotates_and_keeps_latest_state_readable(self):
+        old = '{"job":"x","ts":"2026-07-20 10:00:00","ok":false}\n'
+        newest = '{"job":"x","ts":"2026-07-26 10:00:00","ok":true}\n'
+        w.HEARTBEATS.write_text(old * 3 + newest)
+        archive = w.rotate_heartbeats()
+        self.assertIsNotNone(archive)
+        self.assertTrue(archive.exists())
+        self.assertEqual(archive.parent, w.HEARTBEAT_ARCHIVE_DIR)
+        self.assertNotEqual(archive.parent, w.HEARTBEATS.parent)
+        self.assertIn('"job":"x"', w.HEARTBEATS.read_text())
+        self.assertTrue(w.read_heartbeats()["x"]["ok"])
+
+    def test_small_ledger_is_left_alone(self):
+        w.HEARTBEATS.write_text("{}\n")
+        self.assertIsNone(w.rotate_heartbeats())
+
+    def test_only_configured_number_of_archives_is_retained(self):
+        for stamp in ("20260101-000000", "20260102-000000", "20260103-000000"):
+            w.HEARTBEAT_ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
+            (w.HEARTBEAT_ARCHIVE_DIR / f"heartbeats-{stamp}.jsonl").write_text("{}\n")
+        w.HEARTBEATS.write_text("x" * 101)
+        w.rotate_heartbeats()
+        self.assertEqual(len(list(w.HEARTBEAT_ARCHIVE_DIR.glob("heartbeats-*.jsonl"))), 2)
+
+    def test_pruning_carries_forward_a_job_that_remains_silent(self):
+        w.HEARTBEAT_ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
+        old = w.HEARTBEAT_ARCHIVE_DIR / "heartbeats-20260101-000000.jsonl"
+        old.write_text('{"job":"silent","ts":"2026-01-01 00:00:00","ok":true}\n')
+        (w.HEARTBEAT_ARCHIVE_DIR / "heartbeats-20260201-000000.jsonl").write_text("{}\n")
+        (w.HEARTBEAT_ARCHIVE_DIR / "heartbeats-20260301-000000.jsonl").write_text("{}\n")
+        w.HEARTBEATS.write_text(
+            '{"job":"active","ts":"2026-07-26 10:00:00","ok":true}\n' + "x" * 101
+        )
+        w.rotate_heartbeats()
+        self.assertFalse(old.exists())
+        self.assertEqual(set(w.read_heartbeats()), {"active", "silent"})
 
 
 class TestSilentJobDetection(unittest.TestCase):
@@ -285,6 +341,86 @@ class TestNotifyAlwaysReachesTheMac(unittest.TestCase):
         self.assertFalse(sent)
         self.assertIn("desktop", seen)
 
+
+class TestServiceFallbacks(unittest.TestCase):
+    class Response:
+        status = 200
+        headers = {"Server": "VideoTranscriber/1.0"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self, _limit=-1):
+            return b'{"daemon":"BrowserShieldHelper"}'
+
+    def test_approved_fallback_port_counts_as_healthy(self):
+        original_config = w.CONFIG
+        original_urlopen = w.urllib.request.urlopen
+        w.CONFIG = {"services": [{"name": "helper", "urls": ["http://one", "http://two"]}]}
+
+        def fake_urlopen(url, timeout=6):
+            if url == "http://one":
+                raise urllib.error.URLError("down")
+            return self.Response()
+
+        w.urllib.request.urlopen = fake_urlopen
+        issues = []
+        try:
+            w.check_services(issues)
+        finally:
+            w.CONFIG = original_config
+            w.urllib.request.urlopen = original_urlopen
+        self.assertEqual(issues, [])
+
+    def test_wrong_service_on_the_right_port_is_not_healthy(self):
+        original_config = w.CONFIG
+        original_urlopen = w.urllib.request.urlopen
+        w.CONFIG = {
+            "services": [{
+                "name": "Video helper",
+                "url": "http://one/status",
+                "expected_server_prefix": "VideoTranscriber/",
+            }]
+        }
+
+        class WrongResponse(self.Response):
+            headers = {"Server": "BaseHTTP/0.6"}
+
+        w.urllib.request.urlopen = lambda url, timeout=6: WrongResponse()
+        issues = []
+        try:
+            w.check_services(issues)
+        finally:
+            w.CONFIG = original_config
+            w.urllib.request.urlopen = original_urlopen
+        self.assertEqual(issues[0][0], "service")
+
+    def test_non_object_identity_json_is_unhealthy_instead_of_crashing(self):
+        original_config = w.CONFIG
+        original_urlopen = w.urllib.request.urlopen
+        w.CONFIG = {
+            "services": [{
+                "name": "Browser helper",
+                "url": "http://one/status",
+                "expected_json": {"daemon": "BrowserShieldHelper"},
+            }]
+        }
+
+        class ListResponse(self.Response):
+            def read(self, _limit=-1):
+                return b"[]"
+
+        w.urllib.request.urlopen = lambda url, timeout=6: ListResponse()
+        issues = []
+        try:
+            w.check_services(issues)
+        finally:
+            w.CONFIG = original_config
+            w.urllib.request.urlopen = original_urlopen
+        self.assertEqual(issues[0][0], "service")
 
 class TestReport(unittest.TestCase):
     def test_all_clear_when_empty(self):

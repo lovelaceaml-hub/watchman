@@ -3,6 +3,8 @@
 *
 
 !.gitignore
+!AGENTS.md
+!CLAUDE.md
 !README.md
 !watchman.py
 !test_watchman.py

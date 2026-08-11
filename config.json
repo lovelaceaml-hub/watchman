@@ -40,6 +40,9 @@
     "docs-scout-weekly",
     "ai-system-audit"
   ],
+  "heartbeat_log_max_bytes": 1000000,
+  "heartbeat_log_archives": 5,
+  "heartbeat_archive_dir": "/Users/anthony/.claude/backups/watchman-heartbeats",
   "ignore_label_prefixes": [
     "com.google",
     "us.zoom",
@@ -63,8 +66,21 @@
       "url": "http://127.0.0.1:8990/api/status"
     },
     {
+      "name": "Browser Shield helper",
+      "url": "http://127.0.0.1:8765/status",
+      "expected_json": {
+        "daemon": "BrowserShieldHelper"
+      }
+    },
+    {
       "name": "Video Transcriber helper",
-      "url": "http://127.0.0.1:8765/"
+      "urls": [
+        "http://127.0.0.1:8765/status",
+        "http://127.0.0.1:8766/status",
+        "http://127.0.0.1:8767/status",
+        "http://127.0.0.1:18765/status"
+      ],
+      "expected_server_prefix": "VideoTranscriber/"
     }
   ],
   "log_size_mb": 25,

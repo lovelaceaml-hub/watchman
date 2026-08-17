@@ -50,12 +50,12 @@ one scheduled run.
 
 ## How the phone message works
 
-Watchman does not own a notification channel. At the moment it needs to send, it reads the
-ntfy settings out of `~/Projects/the-room/config/config.json` — which is deliberately kept out
-of version control — and posts there. Nothing private is ever copied into this project.
+Since 2026-08-16, Watchman owns its own notification channel: its own `config/notify.json`
+(chmod 600, gitignored; committed template `config/notify.example.json`) — see
+`/Users/anthony/Projects/docs/room-mothball/RECIPE.md`. It no longer reads The Room's config.
 
-If The Room's notification setting is ever turned off, Watchman falls back to a notification
-on the Mac itself rather than failing silently.
+If the ntfy send ever fails, Watchman falls back to a notification on the Mac itself rather
+than failing silently.
 
 **One thing worth knowing:** the Python installed from python.org on this Mac cannot verify
 HTTPS certificates (`CERTIFICATE_VERIFY_FAILED`), so Watchman sends through `curl`, which uses

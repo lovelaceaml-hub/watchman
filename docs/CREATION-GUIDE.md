@@ -24,12 +24,14 @@ that is usually empty gets swiped away without reading, and then the one that ma
 swiped away too.
 
 **No new infrastructure.** No new notification service, no new database, no new dependency.
-It reads the heartbeat ledger that eleven scripts already write to, and sends through The
-Room's existing phone channel.
+It reads the heartbeat ledger that eleven scripts already write to, and originally sent
+through The Room's existing phone channel. (Since 2026-08-16, when The Room was mothballed,
+Watchman owns its own copy of that channel's config instead — see
+`/Users/anthony/Projects/docs/room-mothball/RECIPE.md`.)
 
-**It never stores the phone address.** The ntfy topic is read from The Room's gitignored
-config at the moment of sending. Nothing private lands in this repo, so the repo is safe to
-back up.
+**It never stores the phone address in Git.** The ntfy topic lives in this project's own
+gitignored `config/notify.json`, read at the moment of sending. Nothing private is ever
+committed, so the repo is safe to back up.
 
 **Crash detection only applies to always-on daemons.** This is the subtlety worth preserving.
 `launchd` counts every start as a "run", so `song-ingest` — which fires every five minutes —

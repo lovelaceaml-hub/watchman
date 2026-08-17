@@ -48,6 +48,5 @@ channel to your phone. Nothing was joining them together. That is all this is.
 
 ## What it costs
 
-Nothing. It uses no AI credits, installs nothing new, and sends through the notification
-channel The Room already set up — read at the moment it sends, so no private address is ever
-stored in this project.
+Nothing. It uses no AI credits and installs nothing new. Since 2026-08-16 it sends through its
+own notification config (`config/notify.json`, chmod 600, gitignored) instead of The Room's.

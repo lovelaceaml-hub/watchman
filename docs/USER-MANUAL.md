@@ -5,7 +5,7 @@
 Nothing. It is already running.
 
 At 3:00 and again at 8:00 each morning it checks the Mac. If everything is fine, you hear nothing. If something
-needs you, one message arrives on your phone — the same place The Room's messages arrive.
+needs you, one message arrives on your phone.
 
 ## Reading the message
 
@@ -21,7 +21,7 @@ failed in a way that stopped it running at all.
 
 **Exited with an error** — a scheduled job ran, but failed.
 
-**Not answering** — one of your local apps (The Room, Personal Plaud, the AI Usage dashboard,
+**Not answering** — one of your local apps (Personal Plaud, the AI Usage dashboard,
 the Video Transcriber helper) is not responding.
 
 **Runaway log file** — a file has grown past 25 MB, which almost always means something is
@@ -103,7 +103,9 @@ leg this program can verify from here, so it always fires.
 ### If alerts stop reaching your phone
 
 1. Open the **ntfy** app on your iPhone and check you are still subscribed to the topic saved
-   under `ntfy` in `~/Projects/the-room/config/config.json`.
+   under `ntfy` in its own `config/notify.json` (chmod 600, gitignored; template
+   `config/notify.example.json`) — see
+   `/Users/anthony/Projects/docs/room-mothball/RECIPE.md`.
 2. Check iOS hasn't muted notifications for ntfy (Settings → Notifications → ntfy).
 3. Ask Claude to send a test — it can confirm the message reached the server, which tells you
    immediately whether the problem is this Mac or the phone.

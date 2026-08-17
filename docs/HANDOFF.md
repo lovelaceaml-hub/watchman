@@ -18,3 +18,14 @@ The dry run must not rotate files, save state, or send notifications. Sandbox-re
 ## Privacy and rollback
 
 Heartbeat payloads, notification destinations, and local service data stay outside Git. Revert the Section 11 commit to restore the prior code; retained heartbeat archives remain under `/Users/anthony/.claude/backups/watchman-heartbeats` and are not deleted by a code rollback.
+
+## The Room mothball migration (2026-08-16)
+
+Watchman migrated off The Room's ntfy config as part of the Room mothball (`/Users/anthony/Projects/docs/room-mothball/RECIPE.md`, Section 4 D2, Anthony's decision D2-a = retire). Commit `fc0784b`.
+
+- Watchman now reads its own ntfy settings from `/Users/anthony/Projects/watchman/config/notify.json` (chmod 600, gitignored; committed template at `config/notify.example.json`). It no longer reads `~/Projects/the-room/config/config.json` at runtime.
+- There is no fallback to The Room's config — if `notify.json` is missing or unreadable, notification sends fail rather than reading the old path.
+- Verified with `--test-notify`: exit 0, `push accepted` on the real phone.
+- `state.json` and the heartbeat ledger (`/Users/anthony/Automation/heartbeats.jsonl`) are unaffected by this change — same rotation and archive behavior as before.
+- The Room's own 7am ntfy digest was retired with the mothball; watchman's 7:45 report is now the only phone channel for "needs you" items.
+- Rollback: `git revert fc0784b` in this repo, then restart the watchman LaunchAgent (see RECIPE.md step D).

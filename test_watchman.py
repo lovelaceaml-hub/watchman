@@ -8,6 +8,7 @@ because everything is fine.
 
     python3 test_watchman.py
 """
+import json
 import plistlib
 import tempfile
 import unittest
@@ -324,12 +325,19 @@ class TestNotifyAlwaysReachesTheMac(unittest.TestCase):
     def _notify_with(self, http_code):
         seen = []
         original_run, original_desktop = w.run, w.desktop
+        original_notify_config = w.NOTIFY_CONFIG
+        tmp = Path(tempfile.mkdtemp()) / "notify.json"
+        tmp.write_text(json.dumps({
+            "ntfy": {"enabled": True, "server": "https://ntfy.sh", "topic": "test-topic"}
+        }))
         w.desktop = lambda title, body: seen.append("desktop")
         w.run = lambda cmd, cwd=None, timeout=20: http_code
+        w.NOTIFY_CONFIG = tmp
         try:
             return w.notify("t", "b"), seen
         finally:
             w.run, w.desktop = original_run, original_desktop
+            w.NOTIFY_CONFIG = original_notify_config
 
     def test_desktop_fires_even_when_push_accepted(self):
         sent, seen = self._notify_with("200")
@@ -340,6 +348,46 @@ class TestNotifyAlwaysReachesTheMac(unittest.TestCase):
         sent, seen = self._notify_with("500")
         self.assertFalse(sent)
         self.assertIn("desktop", seen)
+
+
+class TestNotifyConfig(unittest.TestCase):
+    """No fallback after the migration off The Room's config (2026-08-16)."""
+
+    def setUp(self):
+        self.original = w.NOTIFY_CONFIG
+
+    def tearDown(self):
+        w.NOTIFY_CONFIG = self.original
+
+    def test_missing_file_is_empty_not_an_error(self):
+        w.NOTIFY_CONFIG = Path(tempfile.mkdtemp()) / "does-not-exist.json"
+        self.assertEqual(w.load_notify_config(), {})
+
+    def test_malformed_file_is_empty_not_an_error(self):
+        tmp = Path(tempfile.mkdtemp()) / "notify.json"
+        tmp.write_text("not json")
+        w.NOTIFY_CONFIG = tmp
+        self.assertEqual(w.load_notify_config(), {})
+
+    def test_valid_file_returns_its_ntfy_block(self):
+        tmp = Path(tempfile.mkdtemp()) / "notify.json"
+        tmp.write_text(json.dumps({"ntfy": {"enabled": True, "topic": "x"}}))
+        w.NOTIFY_CONFIG = tmp
+        self.assertEqual(w.load_notify_config(), {"enabled": True, "topic": "x"})
+
+    def test_top_level_array_is_empty_not_a_crash(self):
+        """Syntactically valid JSON, wrong shape — must degrade, not raise."""
+        tmp = Path(tempfile.mkdtemp()) / "notify.json"
+        tmp.write_text(json.dumps([]))
+        w.NOTIFY_CONFIG = tmp
+        self.assertEqual(w.load_notify_config(), {})
+
+    def test_non_dict_ntfy_value_is_empty_not_a_crash(self):
+        """`{"ntfy": "x"}` — ntfy present but not an object — must degrade too."""
+        tmp = Path(tempfile.mkdtemp()) / "notify.json"
+        tmp.write_text(json.dumps({"ntfy": "x"}))
+        w.NOTIFY_CONFIG = tmp
+        self.assertEqual(w.load_notify_config(), {})
 
 
 class TestServiceFallbacks(unittest.TestCase):

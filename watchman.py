@@ -5,13 +5,14 @@ Reads what already exists on this Mac (the heartbeat ledger, launchd, local
 services, git state) and sends ONE phone notification when something is wrong.
 Silence means everything is fine.
 
-Uses no AI credits and installs nothing new: the phone channel is the ntfy topic
-The Room already has configured, read at runtime so the topic never lands in
-this repo.
+Uses no AI credits and installs nothing new: the phone channel is its own
+ntfy topic, kept in config/notify.json (chmod 600, gitignored) so the topic
+never lands in this repo's history.
 
-    python3 watchman.py            # check, notify if needed
-    python3 watchman.py --dry-run  # check and print, never notify or save state
-    python3 watchman.py --report   # print the full report even when all is well
+    python3 watchman.py                # check, notify if needed
+    python3 watchman.py --dry-run      # check and print, never notify or save state
+    python3 watchman.py --report       # print the full report even when all is well
+    python3 watchman.py --test-notify  # send one real test push, then exit
 """
 from __future__ import annotations
 
@@ -36,7 +37,7 @@ HEARTBEAT_ARCHIVE_DIR = Path(
     CONFIG.get("heartbeat_archive_dir", HOME / ".claude" / "backups" / "watchman-heartbeats")
 ).expanduser()
 LAUNCH_AGENTS = HOME / "Library" / "LaunchAgents"
-ROOM_CONFIG = HOME / "Projects" / "the-room" / "config" / "config.json"
+NOTIFY_CONFIG = ROOT / "config" / "notify.json"
 UID = 501
 
 NOW = datetime.now(timezone.utc)
@@ -436,6 +437,34 @@ def desktop(title: str, body: str) -> None:
     ])
 
 
+def load_notify_config() -> dict:
+    """This project's own phone-notification config.
+
+    Migrated off The Room's config.json on 2026-08-16 (Section 4 D2, Room
+    mothball). Deliberately no fallback to any other project's config: a
+    missing or unreadable file means no push tonight, not a silent read of
+    someone else's file. That keeps the failure loud (the Mac banner still
+    fires every time — see notify() below) instead of quietly resurrecting
+    a dependency this migration exists to remove.
+
+    Type-validates every level: a syntactically valid but wrong-shaped file
+    (a JSON array, or an `ntfy` value that isn't an object) must degrade to
+    "no config" — same as missing/malformed — never raise inside notify().
+    """
+    try:
+        data = json.loads(NOTIFY_CONFIG.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(data, dict):
+        print(f"watchman: {NOTIFY_CONFIG} is not a JSON object; ignoring", file=sys.stderr)
+        return {}
+    ntfy = data.get("ntfy", {})
+    if not isinstance(ntfy, dict):
+        print(f"watchman: {NOTIFY_CONFIG} 'ntfy' key is not a JSON object; ignoring", file=sys.stderr)
+        return {}
+    return ntfy
+
+
 def notify(title: str, body: str, priority: str = "default") -> bool:
     """Tell Anthony. Phone via ntfy, and the Mac as well — always.
 
@@ -446,11 +475,7 @@ def notify(title: str, body: str, priority: str = "default") -> bool:
     only fires when the push errors — it always fires, because it is the one
     leg that can be verified from here.
     """
-    try:
-        room = json.loads(ROOM_CONFIG.read_text())
-        ntfy = room.get("ntfy", {})
-    except (OSError, json.JSONDecodeError):
-        ntfy = {}
+    ntfy = load_notify_config()
 
     desktop(title, body)
 
@@ -494,7 +519,24 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Check this Mac and report what needs Anthony.")
     ap.add_argument("--dry-run", action="store_true", help="check and print; never notify or save")
     ap.add_argument("--report", action="store_true", help="print the report even when all is well")
+    ap.add_argument(
+        "--test-notify", action="store_true",
+        help="send one real test push through the configured notify channel, then exit",
+    )
     args = ap.parse_args()
+
+    if args.test_notify:
+        sent = notify(
+            "Watchman test notification",
+            "This is a real test push from Watchman's own notify config. "
+            "If your phone did not buzz, the phone leg is broken.",
+            "default",
+        )
+        if sent:
+            print("push accepted")
+            return 0
+        print("PUSH REJECTED (only the Mac banner fired) — exit code 2")
+        return 2
 
     try:
         state = json.loads(STATE_FILE.read_text())

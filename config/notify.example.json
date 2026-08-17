@@ -1,0 +1,7 @@
+{
+  "ntfy": {
+    "enabled": true,
+    "server": "https://ntfy.sh",
+    "topic": "YOUR-PRIVATE-NTFY-TOPIC-HERE"
+  }
+}

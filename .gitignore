@@ -19,4 +19,10 @@
 !scripts/
 !scripts/*.sh
 
+!config/
+!config/notify.example.json
+# config/notify.json is the real, permission-restricted (chmod 600) ntfy
+# secret — deliberately NOT allow-listed above, so it stays out of Git
+# even if someone widens the config/ rule later.
+
 # data/ holds run state, the last report, and the log. Never backed up.

@@ -1,5 +1,5 @@
 {
-  "_comment": "What Watchman expects to be true. No secrets live here \u2014 the phone channel is read from The Room's own config at runtime.",
+  "_comment": "What Watchman expects to be true. No secrets live here \u2014 the phone channel is read from this project's own config/notify.json at runtime.",
   "default_max_age_hours": 30,
   "expected_intervals_hours": {
     "song-ingest": 1,
@@ -53,10 +53,6 @@
   "_crash_loop_settled_comment": "Restarts that already stopped are history, not an alarm. If the service is up and has been up this long, it has recovered and is not reported.",
   "crash_loop_settled_minutes": 30,
   "services": [
-    {
-      "name": "The Room",
-      "url": "http://127.0.0.1:8091/api/status"
-    },
     {
       "name": "Personal Plaud",
       "url": "http://127.0.0.1:8823/"

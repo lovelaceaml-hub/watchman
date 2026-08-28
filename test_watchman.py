@@ -470,6 +470,79 @@ class TestServiceFallbacks(unittest.TestCase):
             w.urllib.request.urlopen = original_urlopen
         self.assertEqual(issues[0][0], "service")
 
+class TestCliSignInProbe(unittest.TestCase):
+    """The probe must alarm on a real sign-out and stay silent on a dead network."""
+
+    CHECK = {
+        "name": "Claude command-line tool",
+        "bin": "claude",
+        "args": ["-p"],
+        "stdin": "Reply with exactly: OK",
+        "timeout": 5,
+        "auth_error_markers": ["oauth", "/login", "session expired"],
+    }
+
+    def run_probe(self, *, which="/fake/claude", result=None, raises=None):
+        original_config = w.CONFIG
+        original_which = w.shutil.which
+        original_run = w.subprocess.run
+        w.CONFIG = {"cli_signin_checks": [self.CHECK]}
+        w.shutil.which = lambda _name, path=None: which
+
+        def fake_run(*_args, **_kwargs):
+            if raises is not None:
+                raise raises
+            return result
+
+        w.subprocess.run = fake_run
+        issues = []
+        try:
+            w.check_cli_signins(issues)
+        finally:
+            w.CONFIG = original_config
+            w.shutil.which = original_which
+            w.subprocess.run = original_run
+        return issues
+
+    class Result:
+        def __init__(self, returncode, stdout="", stderr=""):
+            self.returncode = returncode
+            self.stdout = stdout
+            self.stderr = stderr
+
+    def test_a_working_sign_in_reports_nothing(self):
+        issues = self.run_probe(result=self.Result(0, stdout="OK"))
+        self.assertEqual(issues, [])
+
+    def test_an_expired_sign_in_is_reported(self):
+        issues = self.run_probe(
+            result=self.Result(1, stderr="OAuth session expired and could not be refreshed")
+        )
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0][0], "signin")
+
+    def test_the_marker_is_found_on_stdout_too(self):
+        issues = self.run_probe(result=self.Result(1, stdout="Please run /login to continue"))
+        self.assertEqual(len(issues), 1)
+
+    def test_a_dead_network_is_not_reported_as_a_sign_out(self):
+        issues = self.run_probe(
+            result=self.Result(1, stderr="fetch failed: could not resolve host api.anthropic.com")
+        )
+        self.assertEqual(issues, [])
+
+    def test_a_timeout_is_not_reported_as_a_sign_out(self):
+        issues = self.run_probe(raises=w.subprocess.TimeoutExpired(cmd="claude", timeout=5))
+        self.assertEqual(issues, [])
+
+    def test_a_cli_that_is_not_installed_is_skipped(self):
+        issues = self.run_probe(which=None, result=self.Result(1, stderr="oauth"))
+        self.assertEqual(issues, [])
+
+    def test_signin_has_a_plain_english_heading(self):
+        self.assertEqual(w.HEADINGS["signin"], "Signed out")
+
+
 class TestReport(unittest.TestCase):
     def test_all_clear_when_empty(self):
         self.assertIn("All clear", w.build_report([]))

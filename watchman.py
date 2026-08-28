@@ -19,7 +19,9 @@ from __future__ import annotations
 import argparse
 import json
 import plistlib
+import os
 import re
+import shutil
 import subprocess
 import sys
 import urllib.error
@@ -28,6 +30,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HOME = Path.home()
+
+# launchd starts jobs with a near-empty PATH; the CLI probes resolve their own.
+CLI_PROBE_PATH = ":".join(
+    [
+        str(HOME / ".local/bin"),
+        "/usr/local/bin",
+        "/opt/homebrew/bin",
+        "/usr/bin",
+        "/bin",
+    ]
+)
 ROOT = Path(__file__).resolve().parent
 CONFIG = json.loads((ROOT / "config.json").read_text())
 STATE_FILE = ROOT / "data" / "state.json"
@@ -322,6 +335,51 @@ def check_services(issues: list) -> None:
             issues.append(("service", f"{svc['name']} is not answering at {', '.join(urls)}"))
 
 
+def check_cli_signins(issues: list) -> None:
+    """The logged-in CLIs that background writing jobs shell out to.
+
+    Probed with an empty environment, the same way those jobs spawn them, so a
+    stored sign-in that has quietly expired is caught before three weeks of
+    briefs ship half-written.
+
+    Only an auth-shaped failure is reported. A dead network fails this probe
+    too, and on 23 August that is exactly what happened: every Docs Scout brief
+    fell back to a raw list because DNS was down, and it was read as an expired
+    sign-in for the next three weeks. Staying quiet on any other error is the
+    point of this check, not a gap in it.
+    """
+    for check in CONFIG.get("cli_signin_checks", []):
+        binary = shutil.which(check["bin"], path=CLI_PROBE_PATH)
+        if not binary:
+            continue
+        env = {
+            "HOME": str(HOME),
+            "PATH": CLI_PROBE_PATH,
+            "LANG": "en_US.UTF-8",
+            "TERM": "dumb",
+        }
+        for key in ("USER", "LOGNAME", "TMPDIR"):
+            value = os.environ.get(key)
+            if value:
+                env[key] = value
+        try:
+            result = subprocess.run(
+                [binary, *check["args"]],
+                input=check.get("stdin", ""),
+                capture_output=True,
+                text=True,
+                timeout=check.get("timeout", 120),
+                env=env,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            continue
+        if result.returncode == 0:
+            continue
+        output = f"{result.stdout}\n{result.stderr}".lower()
+        if any(marker in output for marker in check.get("auth_error_markers", [])):
+            issues.append(("signin", f"{check['name']} is signed out — run `claude` then `/login`"))
+
+
 def check_big_logs(issues: list) -> None:
     """Runaway log files — the 2.2 MB error log that nothing noticed."""
     limit = CONFIG["log_size_mb"] * 1024 * 1024
@@ -406,6 +464,7 @@ HEADINGS = {
     "missing": "Schedule missing",
     "failing": "Reported a failure",
     "exit": "Exited with an error",
+    "signin": "Signed out",
     "service": "Not answering",
     "log": "Runaway log file",
     "branch": "Live code not on main",
@@ -553,6 +612,7 @@ def main() -> int:
     check_silent_jobs(beats, issues)
     check_missing_agents(beats, issues)
     check_services(issues)
+    check_cli_signins(issues)
     check_big_logs(issues)
     check_production_branches(issues)
     check_at_risk_work(issues)

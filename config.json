@@ -94,5 +94,36 @@
   ],
   "ignore_repos": [
     "the-room-teamtest-FWrJoB"
+  ],
+  "_cli_signin_comment": "The logged-in CLIs the background writing jobs shell out to. Probed with an empty environment, the same way those jobs spawn them. Only an auth-shaped failure is reported: a dead network fails the probe too, and reading that as an expired sign-in is the mistake that left a stale 'sign in again' task on the finish list for three weeks.",
+  "cli_signin_checks": [
+    {
+      "name": "Claude command-line tool",
+      "bin": "claude",
+      "args": [
+        "-p",
+        "--setting-sources",
+        "",
+        "--strict-mcp-config",
+        "--no-session-persistence",
+        "--model",
+        "haiku"
+      ],
+      "stdin": "Reply with exactly: OK",
+      "timeout": 120,
+      "auth_error_markers": [
+        "oauth",
+        "/login",
+        "please log in",
+        "please sign in",
+        "not logged in",
+        "authentication",
+        "unauthorized",
+        "credentials",
+        "refresh token",
+        "session expired",
+        "invalid api key"
+      ]
+    }
   ]
 }

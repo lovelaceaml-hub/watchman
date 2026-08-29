@@ -543,6 +543,57 @@ class TestCliSignInProbe(unittest.TestCase):
         self.assertEqual(w.HEADINGS["signin"], "Signed out")
 
 
+class TestMirroredFiles(unittest.TestCase):
+    """A backup copy is only a backup while it still matches."""
+
+    def run_check(self, source_text, copy_text):
+        original_config = w.CONFIG
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source.py"
+            copy = root / "copy.py"
+            if source_text is not None:
+                source.write_text(source_text)
+            if copy_text is not None:
+                copy.write_text(copy_text)
+            w.CONFIG = {
+                "mirrored_files": [
+                    {
+                        "name": "exporter",
+                        "source": str(source),
+                        "copy": str(copy),
+                        "refresh": "cp it over",
+                    }
+                ]
+            }
+            issues = []
+            try:
+                w.check_mirrored_files(issues)
+            finally:
+                w.CONFIG = original_config
+            return issues
+
+    def test_identical_copies_report_nothing(self):
+        self.assertEqual(self.run_check("same", "same"), [])
+
+    def test_drift_is_reported_with_the_refresh_hint(self):
+        issues = self.run_check("new version", "old version")
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0][0], "drifted")
+        self.assertIn("cp it over", issues[0][1])
+
+    def test_a_missing_backup_copy_is_reported(self):
+        issues = self.run_check("something", None)
+        self.assertEqual(len(issues), 1)
+        self.assertIn("missing", issues[0][1])
+
+    def test_a_missing_source_is_not_a_drift_alarm(self):
+        self.assertEqual(self.run_check(None, "orphan"), [])
+
+    def test_drifted_has_a_plain_english_heading(self):
+        self.assertEqual(w.HEADINGS["drifted"], "Two copies no longer match")
+
+
 class TestReport(unittest.TestCase):
     def test_all_clear_when_empty(self):
         self.assertIn("All clear", w.build_report([]))

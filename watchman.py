@@ -380,6 +380,35 @@ def check_cli_signins(issues: list) -> None:
             issues.append(("signin", f"{check['name']} is signed out — run `claude` then `/login`"))
 
 
+def check_mirrored_files(issues: list) -> None:
+    """Files kept in two places on purpose, which must stay identical.
+
+    The Plaud transcript exporter has to live in personal-plaud to run at all,
+    but it is day-job code, so it is gitignored there and backed up in the work
+    repository instead. Two copies and nothing comparing them is exactly how a
+    backup quietly stops matching the thing it is backing up.
+
+    A missing copy is reported. A missing source is not: that means the pairing
+    itself is out of date, which is a config problem, not a drift alarm.
+    """
+    for pair in CONFIG.get("mirrored_files", []):
+        source = Path(pair["source"]).expanduser()
+        copy = Path(pair["copy"]).expanduser()
+        if not source.exists():
+            continue
+        if not copy.exists():
+            issues.append(("drifted", f"{pair['name']}: the backup copy is missing ({copy})"))
+            continue
+        try:
+            same = source.read_bytes() == copy.read_bytes()
+        except OSError:
+            continue
+        if not same:
+            refresh = pair.get("refresh", "")
+            tail = f" — {refresh}" if refresh else ""
+            issues.append(("drifted", f"{pair['name']}: the two copies no longer match{tail}"))
+
+
 def check_big_logs(issues: list) -> None:
     """Runaway log files — the 2.2 MB error log that nothing noticed."""
     limit = CONFIG["log_size_mb"] * 1024 * 1024
@@ -466,6 +495,7 @@ HEADINGS = {
     "exit": "Exited with an error",
     "signin": "Signed out",
     "service": "Not answering",
+    "drifted": "Two copies no longer match",
     "log": "Runaway log file",
     "branch": "Live code not on main",
     "uncommitted": "Not saved",
@@ -613,6 +643,7 @@ def main() -> int:
     check_missing_agents(beats, issues)
     check_services(issues)
     check_cli_signins(issues)
+    check_mirrored_files(issues)
     check_big_logs(issues)
     check_production_branches(issues)
     check_at_risk_work(issues)

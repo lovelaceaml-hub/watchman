@@ -6,7 +6,6 @@
     "church-announcements": 1,
     "zoom-reports": 30,
     "organize-downloads": 30,
-    "academy-quiz-sync": 30,
     "watchman": 30,
     "file-organizer-scan": 200,
     "church-announcements-summary": 200,
@@ -24,7 +23,6 @@
     "organize-downloads": "com.anthony.organize-downloads",
     "zoom-reports": "com.anthony.zoom-reports",
     "file-organizer-scan": "com.anthony.file-organizer-scan",
-    "academy-quiz-sync": "com.lvzion.academy-quiz-sync",
     "ai-system-audit": "com.anthony.ai-system-audit",
     "watchman": "com.anthony.watchman",
     "projects-map": "com.anthony.projects-map",
@@ -34,11 +32,13 @@
     "docs-scout-weekly": "com.anthony.docs-scout-weekly"
   },
   "ignore_jobs": [
-    "com.anthony.plaud-transcribe"
+    "com.anthony.plaud-transcribe",
+    "com.lvzion.academy-quiz-sync"
   ],
   "heartbeat_failure_ignored_jobs": [
     "docs-scout-weekly",
-    "ai-system-audit"
+    "ai-system-audit",
+    "academy-quiz-sync"
   ],
   "heartbeat_log_max_bytes": 1000000,
   "heartbeat_log_archives": 5,
@@ -124,6 +124,16 @@
         "session expired",
         "invalid api key"
       ]
+    }
+  ],
+  "_paused_jobs_comment": "com.lvzion.academy-quiz-sync was paused on 2026-08-28 (launchctl disable + bootout). Academy Quiz is on hold, and its Google Drive source folder moved, so the job could only fail. It is ignored here so a deliberate pause does not raise an alarm every morning. To bring it back: launchctl enable, bootstrap the plist, fix ACADEMY_SOURCE_ROOT in academy-quiz-app/scripts/sync_subjects.py, and undo this entry.",
+  "_mirrored_files_comment": "Files that exist in two places on purpose and must stay identical. The exporter has to live in personal-plaud to run (it imports that project's modules) but is day-job code, so it is gitignored there and backed up in the work repo instead. Two copies with nothing watching them is how they silently drift.",
+  "mirrored_files": [
+    {
+      "name": "Plaud transcript exporter",
+      "source": "~/Projects/personal-plaud/scripts/export_optimumedicine_notes.py",
+      "copy": "~/Projects/NEW OPTIMUMEDICINE/Reports Project/scripts/from-personal-plaud/export_optimumedicine_notes.py",
+      "refresh": "cp the source over the copy, then commit the work repo"
     }
   ]
 }

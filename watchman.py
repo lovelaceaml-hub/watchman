@@ -376,8 +376,21 @@ def check_cli_signins(issues: list) -> None:
         if result.returncode == 0:
             continue
         output = f"{result.stdout}\n{result.stderr}".lower()
-        if any(marker in output for marker in check.get("auth_error_markers", [])):
-            issues.append(("signin", f"{check['name']} is signed out — run `claude` then `/login`"))
+        # Report the evidence, not a guess. Until 2026-08-31 this said "is signed
+        # out" whenever any marker matched and then threw the CLI's output away, so
+        # a 3 AM failure could not be explained after the fact: the CLI was in fact
+        # signed in and working. Keep the matched marker and a short excerpt.
+        matched = next(
+            (m for m in check.get("auth_error_markers", []) if m in output), None
+        )
+        if matched:
+            excerpt = " ".join(output.split())[:160]
+            issues.append((
+                "signin",
+                f"{check['name']} exited {result.returncode} and said: "
+                f"\"{excerpt}\". Matched on \"{matched}\". "
+                f"If it is really signed out, run `claude` then `/login`.",
+            ))
 
 
 def check_mirrored_files(issues: list) -> None:

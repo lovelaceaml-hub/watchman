@@ -1,5 +1,5 @@
 {
-  "_comment": "What Watchman expects to be true. No secrets live here \u2014 the phone channel is read from this project's own config/notify.json at runtime.",
+  "_comment": "What Watchman expects to be true. No secrets live here — the phone channel is read from this project's own config/notify.json at runtime.",
   "default_max_age_hours": 30,
   "expected_intervals_hours": {
     "song-ingest": 1,
@@ -14,7 +14,8 @@
     "church-data-backup": 30,
     "family-budget-backup": 30,
     "docs-scout-daily": 30,
-    "docs-scout-weekly": 200
+    "docs-scout-weekly": 200,
+    "om-reporting-base-ingest": 200
   },
   "job_to_label": {
     "song-ingest": "com.anthony.song-ingest",
@@ -29,7 +30,8 @@
     "church-data-backup": "com.anthony.church-data-backup",
     "family-budget-backup": "com.family.budget.cloud-backup",
     "docs-scout-daily": "com.anthony.docs-scout-daily",
-    "docs-scout-weekly": "com.anthony.docs-scout-weekly"
+    "docs-scout-weekly": "com.anthony.docs-scout-weekly",
+    "om-reporting-base-ingest": "com.anthony.om-reporting-ingest"
   },
   "ignore_jobs": [
     "com.anthony.plaud-transcribe",
@@ -112,14 +114,11 @@
       "stdin": "Reply with exactly: OK",
       "timeout": 120,
       "auth_error_markers": [
-        "oauth",
         "/login",
         "please log in",
         "please sign in",
         "not logged in",
-        "authentication",
         "unauthorized",
-        "credentials",
         "refresh token",
         "session expired",
         "invalid api key"

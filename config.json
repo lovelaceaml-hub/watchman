@@ -1,5 +1,8 @@
 {
   "_comment": "What Watchman expects to be true. No secrets live here — the phone channel is read from this project's own config/notify.json at runtime.",
+  "_disk_comment": "Free space on /System/Volumes/Data, checked by check_disk_space (twice-daily run) and --disk-only (every 10 minutes). D3 answered (a) on 2026-09-22: warning under 20 GB free, urgent under 10 GB.",
+  "disk_warn_gb": 20,
+  "disk_urgent_gb": 10,
   "default_max_age_hours": 30,
   "expected_intervals_hours": {
     "song-ingest": 1,

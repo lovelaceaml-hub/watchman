@@ -44,7 +44,9 @@ CLI_PROBE_PATH = ":".join(
 ROOT = Path(__file__).resolve().parent
 CONFIG = json.loads((ROOT / "config.json").read_text())
 STATE_FILE = ROOT / "data" / "state.json"
+DISK_STATE_FILE = ROOT / "data" / "disk-state.json"
 REPORT_FILE = ROOT / "data" / "last-report.txt"
+DISK_VOLUME = Path("/System/Volumes/Data")
 HEARTBEATS = HOME / "Automation" / "heartbeats.jsonl"
 HEARTBEAT_ARCHIVE_DIR = Path(
     CONFIG.get("heartbeat_archive_dir", HOME / ".claude" / "backups" / "watchman-heartbeats")
@@ -497,10 +499,142 @@ def check_production_branches(issues: list) -> None:
             )
 
 
+def get_free_gb(path: Path = DISK_VOLUME) -> float:
+    """Free space on the given volume, in GB (1024-based, matching Finder)."""
+    usage = shutil.disk_usage(path)
+    return usage.free / (1024 ** 3)
+
+
+def disk_level(free_gb: float) -> str:
+    """'none', 'warning', or 'urgent' from the configured thresholds (D3)."""
+    urgent_gb = CONFIG.get("disk_urgent_gb", 10)
+    warn_gb = CONFIG.get("disk_warn_gb", 20)
+    if free_gb < urgent_gb:
+        return "urgent"
+    if free_gb < warn_gb:
+        return "warning"
+    return "none"
+
+
+def disk_alert_text(free_gb: float) -> str:
+    return (
+        f"Mac storage low: {free_gb:.1f} GB free. Pause new agent sessions "
+        f"and see the monthly list in Keeping Your Mac Organized."
+    )
+
+
+def check_disk_space(issues: list) -> None:
+    """The eighth check: rides the existing twice-daily notification path."""
+    free_gb = get_free_gb()
+    if disk_level(free_gb) != "none":
+        issues.append(("disk", disk_alert_text(free_gb)))
+
+
+# -------------------------------------------------------------- disk-only mode
+
+
+DISK_LEVEL_RANK = {"none": 0, "warning": 1, "urgent": 2}
+
+
+def load_disk_state() -> dict:
+    try:
+        return json.loads(DISK_STATE_FILE.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_disk_state(state: dict) -> None:
+    DISK_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    DISK_STATE_FILE.write_text(json.dumps(state, indent=2))
+
+
+def effective_disk_level(free_gb: float, prev_level: str) -> str:
+    """Hysteresis at both boundaries so the alarm does not flap.
+
+    Downgrading a level requires free space to clear well past the line
+    that would re-trigger it:
+      - urgent only drops to warning once free space reaches
+        urgent_gb + 2 (so hovering right at the urgent line does not
+        toggle urgent and warning back and forth).
+      - warning, or urgent recovering past its own line, only drops to
+        none once free space reaches warn_gb + 2 (so hovering right at
+        the warning line does not toggle warning and none).
+    The warning-line hold never sustains urgent: recovering out of urgent
+    through that band lands at warning, not urgent, because the hold only
+    ever suppresses a fresh warning, never keeps a worse status alive past
+    its own recovery line.
+    """
+    raw = disk_level(free_gb)
+    urgent_gb = CONFIG.get("disk_urgent_gb", 10)
+    warn_gb = CONFIG.get("disk_warn_gb", 20)
+    reset_urgent_gb = urgent_gb + 2
+    reset_warn_gb = warn_gb + 2
+
+    if prev_level == "urgent" and raw != "urgent" and free_gb < reset_urgent_gb:
+        return "urgent"
+    if raw == "none" and prev_level != "none" and free_gb < reset_warn_gb:
+        return "warning"
+    return raw
+
+
+def run_disk_only(dry_run: bool) -> int:
+    """The --disk-only mode: just the disk check, on its own state and schedule."""
+    free_gb = get_free_gb()
+    stamp = datetime.now().strftime("%A %d %B, %-I:%M %p")
+
+    # Read-only even for a real run at this point: a dry run must see the
+    # same effective level a real run would use, without writing anything.
+    state = load_disk_state()
+    prev_level = state.get("level", "none")
+    level = effective_disk_level(free_gb, prev_level)
+
+    if dry_run:
+        print(f"Watchman disk check, {stamp}\n")
+        print(f"{free_gb:.1f} GB free, level: {level}")
+        print("\n(dry run, nothing sent, state unchanged)")
+        return 0
+
+    last_urgent_raw = state.get("last_urgent_notified")
+    last_urgent_notified = parse_ts(last_urgent_raw) if last_urgent_raw else None
+
+    # Urgent pushes are gated only by their own hourly cooldown, never by a
+    # "worse than before" comparison: without this, flapping across the
+    # urgent line (9.9, then 10.1, then 9.9 GB) would count each return to
+    # urgent as "worse than warning" and resend every time, bypassing the
+    # hourly limit entirely.
+    if level == "urgent":
+        should_notify = last_urgent_notified is None or age_hours(last_urgent_notified) >= 1
+    elif level == "warning":
+        should_notify = DISK_LEVEL_RANK[level] > DISK_LEVEL_RANK[prev_level]
+    else:
+        should_notify = False
+
+    delivery = ""
+    if should_notify:
+        sent = notify(
+            "Mac storage low" if level == "warning" else "Mac storage critically low",
+            disk_alert_text(free_gb),
+            "high" if level == "urgent" else "default",
+        )
+        state["last_notified"] = NOW.isoformat()
+        if level == "urgent":
+            state["last_urgent_notified"] = NOW.isoformat()
+        delivery = ", push accepted" if sent else ", PUSH REJECTED (Mac banner only)"
+
+    state["level"] = level
+    save_disk_state(state)
+    write_heartbeat(True, f"{level} ({free_gb:.1f} GB free)", job="watchman-disk")
+
+    print(f"Watchman disk check, {stamp}\n")
+    print(f"{free_gb:.1f} GB free, level: {level}{delivery}")
+    return 0
+
+
 # ------------------------------------------------------------------ output
 
 
 HEADINGS = {
+    "disk": "Storage low",
     "crashloop": "Failing in a loop",
     "silent": "Gone quiet",
     "missing": "Schedule missing",
@@ -601,11 +735,11 @@ def notify(title: str, body: str, priority: str = "default") -> bool:
     return False
 
 
-def write_heartbeat(ok: bool, detail: str) -> None:
+def write_heartbeat(ok: bool, detail: str, job: str = "watchman") -> None:
     try:
         with open(HEARTBEATS, "a") as fh:
             fh.write(json.dumps({
-                "job": "watchman",
+                "job": job,
                 "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 "ok": ok,
                 "detail": detail,
@@ -625,7 +759,14 @@ def main() -> int:
         "--test-notify", action="store_true",
         help="send one real test push through the configured notify channel, then exit",
     )
+    ap.add_argument(
+        "--disk-only", action="store_true",
+        help="run only the disk-space check, on its own 10-minute schedule",
+    )
     args = ap.parse_args()
+
+    if args.disk_only:
+        return run_disk_only(args.dry_run)
 
     if args.test_notify:
         sent = notify(
@@ -651,6 +792,7 @@ def main() -> int:
         rotate_heartbeats()
     beats = read_heartbeats()
 
+    check_disk_space(issues)
     check_launchd(state, issues, new_state)
     check_silent_jobs(beats, issues)
     check_missing_agents(beats, issues)

@@ -8,15 +8,20 @@ because everything is fine.
 
     python3 test_watchman.py
 """
+import contextlib
+import io
 import json
 import plistlib
 import tempfile
 import unittest
 import urllib.error
+from collections import namedtuple
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import watchman as w
+
+DiskUsage = namedtuple("DiskUsage", ["total", "used", "free"])
 
 
 def hours_ago(n):
@@ -634,6 +639,243 @@ class TestAtRiskSummarising(unittest.TestCase):
         self.assertEqual(len(dirty), 1)
         self.assertIn("12 project(s)", dirty[0])
         self.assertIn("and 8 more", dirty[0])
+
+
+def _fake_disk_usage(free_gb):
+    """A shutil.disk_usage stand-in reporting the given free space, in GB."""
+    total = 500 * 1024 ** 3
+    free = int(free_gb * 1024 ** 3)
+    return lambda path: DiskUsage(total=total, used=total - free, free=free)
+
+
+class TestDiskSpaceCheck(unittest.TestCase):
+    """check_disk_space and disk_level against a mocked shutil.disk_usage."""
+
+    def setUp(self):
+        self.original_disk_usage = w.shutil.disk_usage
+        self.original_config = dict(w.CONFIG)
+        w.CONFIG["disk_warn_gb"] = 20
+        w.CONFIG["disk_urgent_gb"] = 10
+
+    def tearDown(self):
+        w.shutil.disk_usage = self.original_disk_usage
+        w.CONFIG.clear()
+        w.CONFIG.update(self.original_config)
+
+    def test_25gb_is_no_issue(self):
+        w.shutil.disk_usage = _fake_disk_usage(25)
+        issues = []
+        w.check_disk_space(issues)
+        self.assertEqual(issues, [])
+
+    def test_15gb_is_a_warning(self):
+        w.shutil.disk_usage = _fake_disk_usage(15)
+        issues = []
+        w.check_disk_space(issues)
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0][0], "disk")
+        self.assertIn("15.0 GB free", issues[0][1])
+
+    def test_8gb_is_urgent(self):
+        w.shutil.disk_usage = _fake_disk_usage(8)
+        issues = []
+        w.check_disk_space(issues)
+        self.assertEqual(len(issues), 1)
+        self.assertIn("8.0 GB free", issues[0][1])
+
+    def test_disk_level_boundaries(self):
+        self.assertEqual(w.disk_level(25), "none")
+        self.assertEqual(w.disk_level(19.9), "warning")
+        self.assertEqual(w.disk_level(9.9), "urgent")
+
+    def test_alert_text_is_plain_language(self):
+        text = w.disk_alert_text(8.4)
+        self.assertIn("8.4 GB free", text)
+        self.assertIn("Pause new agent sessions", text)
+        self.assertIn("Keeping Your Mac Organized", text)
+
+    def test_disk_has_a_plain_english_heading(self):
+        self.assertEqual(w.HEADINGS["disk"], "Storage low")
+
+
+class TestDiskOnlyMode(unittest.TestCase):
+    """--disk-only: its own state file, hysteresis, hourly urgent repeat."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.original_disk_state = w.DISK_STATE_FILE
+        self.original_heartbeats = w.HEARTBEATS
+        self.original_notify = w.notify
+        self.original_disk_usage = w.shutil.disk_usage
+        self.original_config = dict(w.CONFIG)
+        w.CONFIG["disk_warn_gb"] = 20
+        w.CONFIG["disk_urgent_gb"] = 10
+        w.DISK_STATE_FILE = self.tmp / "disk-state.json"
+        w.HEARTBEATS = self.tmp / "heartbeats.jsonl"
+        self.notify_calls = []
+
+        def fake_notify(title, body, priority="default"):
+            self.notify_calls.append((title, body, priority))
+            return True
+
+        w.notify = fake_notify
+
+    def tearDown(self):
+        w.DISK_STATE_FILE = self.original_disk_state
+        w.HEARTBEATS = self.original_heartbeats
+        w.notify = self.original_notify
+        w.shutil.disk_usage = self.original_disk_usage
+        w.CONFIG.clear()
+        w.CONFIG.update(self.original_config)
+
+    def _mock_free(self, free_gb):
+        w.shutil.disk_usage = _fake_disk_usage(free_gb)
+
+    def _state(self):
+        return json.loads(w.DISK_STATE_FILE.read_text())
+
+    def test_25gb_sends_nothing(self):
+        self._mock_free(25)
+        w.run_disk_only(dry_run=False)
+        self.assertEqual(self.notify_calls, [])
+        self.assertEqual(self._state()["level"], "none")
+
+    def test_15gb_warns_once(self):
+        self._mock_free(15)
+        w.run_disk_only(dry_run=False)
+        self.assertEqual(len(self.notify_calls), 1)
+        self.assertEqual(self._state()["level"], "warning")
+
+    def test_8gb_is_urgent_and_notifies_high_priority(self):
+        self._mock_free(8)
+        w.run_disk_only(dry_run=False)
+        self.assertEqual(len(self.notify_calls), 1)
+        self.assertEqual(self.notify_calls[0][2], "high")
+        self.assertEqual(self._state()["level"], "urgent")
+
+    def test_repeated_8gb_within_an_hour_sends_once(self):
+        self._mock_free(8)
+        w.run_disk_only(dry_run=False)
+        self.assertEqual(len(self.notify_calls), 1)
+        w.run_disk_only(dry_run=False)
+        self.assertEqual(len(self.notify_calls), 1)
+
+    def test_8gb_again_after_more_than_an_hour_sends_again(self):
+        self._mock_free(8)
+        w.run_disk_only(dry_run=False)
+        self.assertEqual(len(self.notify_calls), 1)
+        state = self._state()
+        state["last_urgent_notified"] = (w.NOW - timedelta(hours=2)).isoformat()
+        w.DISK_STATE_FILE.write_text(json.dumps(state))
+        w.run_disk_only(dry_run=False)
+        self.assertEqual(len(self.notify_calls), 2)
+
+    def test_recovery_to_23gb_resets_then_15gb_warns_again(self):
+        self._mock_free(8)
+        w.run_disk_only(dry_run=False)
+        self.assertEqual(len(self.notify_calls), 1)
+
+        self._mock_free(23)
+        w.run_disk_only(dry_run=False)
+        self.assertEqual(len(self.notify_calls), 1, "recovery must not notify")
+        self.assertEqual(self._state()["level"], "none")
+
+        self._mock_free(15)
+        w.run_disk_only(dry_run=False)
+        self.assertEqual(len(self.notify_calls), 2, "must warn again after reset")
+
+    def test_21gb_after_urgent_holds_at_warning_not_urgent(self):
+        """Recovering through the 20-22 GB band lands at warning, never urgent.
+
+        The warn-line hold only ever suppresses a fresh warning; it must not
+        keep a worse (urgent) status alive past its own 12 GB recovery line.
+        """
+        self._mock_free(8)
+        w.run_disk_only(dry_run=False)
+        self._mock_free(21)
+        w.run_disk_only(dry_run=False)
+        self.assertEqual(self._state()["level"], "warning")
+        self.assertEqual(len(self.notify_calls), 1, "recovery to warning must not push")
+
+    def test_10point1gb_after_urgent_holds_at_urgent_until_12gb(self):
+        """Below the urgent line's own +2 GB recovery point, urgent holds."""
+        self._mock_free(9.9)
+        w.run_disk_only(dry_run=False)
+        self._mock_free(10.1)
+        w.run_disk_only(dry_run=False)
+        self.assertEqual(self._state()["level"], "urgent")
+
+    def test_12gb_after_urgent_drops_to_warning(self):
+        self._mock_free(9.9)
+        w.run_disk_only(dry_run=False)
+        self._mock_free(12)
+        w.run_disk_only(dry_run=False)
+        self.assertEqual(self._state()["level"], "warning")
+
+    def test_flap_across_urgent_line_within_an_hour_sends_once(self):
+        """9.9, 10.1, 9.9 GB in quick succession: one push, not three."""
+        for free_gb in (9.9, 10.1, 9.9):
+            self._mock_free(free_gb)
+            w.run_disk_only(dry_run=False)
+        self.assertEqual(len(self.notify_calls), 1)
+        self.assertEqual(self._state()["level"], "urgent")
+
+    def test_flap_across_urgent_line_after_an_hour_sends_again(self):
+        self._mock_free(9.9)
+        w.run_disk_only(dry_run=False)
+        self.assertEqual(len(self.notify_calls), 1)
+
+        state = self._state()
+        state["last_urgent_notified"] = (w.NOW - timedelta(hours=2)).isoformat()
+        w.DISK_STATE_FILE.write_text(json.dumps(state))
+
+        for free_gb in (10.1, 9.9):
+            self._mock_free(free_gb)
+            w.run_disk_only(dry_run=False)
+        self.assertEqual(len(self.notify_calls), 2)
+
+    def test_dry_run_sends_nothing_and_leaves_no_state(self):
+        self._mock_free(8)
+        w.run_disk_only(dry_run=True)
+        self.assertEqual(self.notify_calls, [])
+        self.assertFalse(w.DISK_STATE_FILE.exists())
+
+    def test_dry_run_prints_effective_level_from_existing_state(self):
+        """The dry-run level must match what a real run would use (read-only)."""
+        self._mock_free(8)
+        w.run_disk_only(dry_run=False)  # urgent, recorded in state
+
+        self._mock_free(21)  # in the 20-22 GB band: a real run would show warning
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            w.run_disk_only(dry_run=True)
+        self.assertIn("level: warning", buf.getvalue())
+        # Read-only: state and notifications are untouched by the dry run.
+        self.assertEqual(self._state()["level"], "urgent")
+        self.assertEqual(len(self.notify_calls), 1)
+
+    def test_dry_run_after_real_state_does_not_touch_it(self):
+        """A dry run must not clear state that would suppress a later real alert."""
+        self._mock_free(8)
+        w.run_disk_only(dry_run=False)
+        state_before = self._state()
+        self._mock_free(25)
+        w.run_disk_only(dry_run=True)
+        self.assertEqual(self._state(), state_before)
+
+    def test_writes_a_heartbeat_for_the_watchman_disk_job(self):
+        self._mock_free(25)
+        w.run_disk_only(dry_run=False)
+        lines = w.HEARTBEATS.read_text().strip().splitlines()
+        self.assertEqual(len(lines), 1)
+        record = json.loads(lines[0])
+        self.assertEqual(record["job"], "watchman-disk")
+        self.assertTrue(record["ok"])
+
+    def test_dry_run_writes_no_heartbeat(self):
+        self._mock_free(8)
+        w.run_disk_only(dry_run=True)
+        self.assertFalse(w.HEARTBEATS.exists())
 
 
 if __name__ == "__main__":

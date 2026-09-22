@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.anthony.watchman-disk</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/Users/anthony/Projects/watchman/watchman.py</string>
+    <string>--disk-only</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>/Users/anthony/Projects/watchman</string>
+
+  <!-- A light 10-minute guard: free space fell from 8.8 GB to 0.46 GB within
+       minutes on 2026-09-21, faster than the twice-daily 3 AM / 8 AM run
+       could ever catch. -->
+  <key>StartInterval</key>
+  <integer>600</integer>
+
+  <key>StandardOutPath</key>
+  <string>/Users/anthony/Projects/watchman/data/watchman-disk.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/anthony/Projects/watchman/data/watchman-disk.log</string>
+</dict>
+</plist>

@@ -16,7 +16,7 @@ to your phone, but only
 if something is wrong. **Silence means everything is fine.** It never sends a "nothing to
 report" message, because a notification you learn to ignore is worse than none.
 
-It checks seven things:
+It checks eight things:
 
 | Check | What it catches |
 |---|---|
@@ -27,6 +27,15 @@ It checks seven things:
 | Not answering | A local app that should be running and isn't |
 | Runaway log file | A log growing out of control because something is failing repeatedly |
 | Not saved / not backed up | Work that exists only on this Mac |
+| Storage low | Free space under 20 GB (urgent under 10 GB), so the Mac never fills up mid-task |
+
+A lighter companion job, `com.anthony.watchman-disk`, runs `watchman.py --disk-only`
+every 10 minutes and alerts only when free space crosses into a worse level, at most
+once an hour while urgent, because on 2026-09-21 free space fell from 8.8 GB to 0.46 GB
+within minutes. Levels live in `config.json` (`disk_warn_gb`, `disk_urgent_gb`).
+To turn that job off again: `launchctl bootout gui/$(id -u)/com.anthony.watchman-disk`
+and move `~/Library/LaunchAgents/com.anthony.watchman-disk.plist` to
+`/Users/anthony/Automation/_disabled/`.
 
 It also warns if a live app's code is sitting on a branch instead of `main`.
 The shared heartbeat ledger rotates automatically at 1 MB, keeps five dated

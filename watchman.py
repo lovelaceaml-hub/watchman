@@ -549,19 +549,31 @@ def save_disk_state(state: dict) -> None:
 
 
 def effective_disk_level(free_gb: float, prev_level: str) -> str:
-    """Hysteresis so the alarm does not flap right at the warning line.
+    """Hysteresis at both boundaries so the alarm does not flap.
 
-    The raw level flips back to 'none' the instant free space crosses back
-    over the warning threshold, which would let a Mac hovering near that
-    line re-alert on every small swing. A non-none level is only considered
-    recovered, and only then reset so a future dip warns again, once free
-    space rises 2 GB above the warning threshold.
+    Downgrading a level requires free space to clear well past the line
+    that would re-trigger it:
+      - urgent only drops to warning once free space reaches
+        urgent_gb + 2 (so hovering right at the urgent line does not
+        toggle urgent and warning back and forth).
+      - warning, or urgent recovering past its own line, only drops to
+        none once free space reaches warn_gb + 2 (so hovering right at
+        the warning line does not toggle warning and none).
+    The warning-line hold never sustains urgent: recovering out of urgent
+    through that band lands at warning, not urgent, because the hold only
+    ever suppresses a fresh warning, never keeps a worse status alive past
+    its own recovery line.
     """
     raw = disk_level(free_gb)
+    urgent_gb = CONFIG.get("disk_urgent_gb", 10)
     warn_gb = CONFIG.get("disk_warn_gb", 20)
-    reset_gb = warn_gb + 2
-    if raw == "none" and prev_level != "none" and free_gb < reset_gb:
-        return prev_level
+    reset_urgent_gb = urgent_gb + 2
+    reset_warn_gb = warn_gb + 2
+
+    if prev_level == "urgent" and raw != "urgent" and free_gb < reset_urgent_gb:
+        return "urgent"
+    if raw == "none" and prev_level != "none" and free_gb < reset_warn_gb:
+        return "warning"
     return raw
 
 
@@ -570,26 +582,32 @@ def run_disk_only(dry_run: bool) -> int:
     free_gb = get_free_gb()
     stamp = datetime.now().strftime("%A %d %B, %-I:%M %p")
 
+    # Read-only even for a real run at this point: a dry run must see the
+    # same effective level a real run would use, without writing anything.
+    state = load_disk_state()
+    prev_level = state.get("level", "none")
+    level = effective_disk_level(free_gb, prev_level)
+
     if dry_run:
-        level = disk_level(free_gb)
         print(f"Watchman disk check, {stamp}\n")
         print(f"{free_gb:.1f} GB free, level: {level}")
         print("\n(dry run, nothing sent, state unchanged)")
         return 0
 
-    state = load_disk_state()
-    prev_level = state.get("level", "none")
-    last_notified_raw = state.get("last_notified")
-    last_notified = parse_ts(last_notified_raw) if last_notified_raw else None
+    last_urgent_raw = state.get("last_urgent_notified")
+    last_urgent_notified = parse_ts(last_urgent_raw) if last_urgent_raw else None
 
-    level = effective_disk_level(free_gb, prev_level)
-    worse = DISK_LEVEL_RANK[level] > DISK_LEVEL_RANK[prev_level]
-    repeat_urgent = (
-        level == "urgent"
-        and last_notified is not None
-        and age_hours(last_notified) >= 1
-    )
-    should_notify = level != "none" and (worse or repeat_urgent)
+    # Urgent pushes are gated only by their own hourly cooldown, never by a
+    # "worse than before" comparison: without this, flapping across the
+    # urgent line (9.9, then 10.1, then 9.9 GB) would count each return to
+    # urgent as "worse than warning" and resend every time, bypassing the
+    # hourly limit entirely.
+    if level == "urgent":
+        should_notify = last_urgent_notified is None or age_hours(last_urgent_notified) >= 1
+    elif level == "warning":
+        should_notify = DISK_LEVEL_RANK[level] > DISK_LEVEL_RANK[prev_level]
+    else:
+        should_notify = False
 
     delivery = ""
     if should_notify:
@@ -599,6 +617,8 @@ def run_disk_only(dry_run: bool) -> int:
             "high" if level == "urgent" else "default",
         )
         state["last_notified"] = NOW.isoformat()
+        if level == "urgent":
+            state["last_urgent_notified"] = NOW.isoformat()
         delivery = ", push accepted" if sent else ", PUSH REJECTED (Mac banner only)"
 
     state["level"] = level

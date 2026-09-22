@@ -8,6 +8,8 @@ because everything is fine.
 
     python3 test_watchman.py
 """
+import contextlib
+import io
 import json
 import plistlib
 import tempfile
@@ -763,7 +765,7 @@ class TestDiskOnlyMode(unittest.TestCase):
         w.run_disk_only(dry_run=False)
         self.assertEqual(len(self.notify_calls), 1)
         state = self._state()
-        state["last_notified"] = (w.NOW - timedelta(hours=2)).isoformat()
+        state["last_urgent_notified"] = (w.NOW - timedelta(hours=2)).isoformat()
         w.DISK_STATE_FILE.write_text(json.dumps(state))
         w.run_disk_only(dry_run=False)
         self.assertEqual(len(self.notify_calls), 2)
@@ -782,20 +784,75 @@ class TestDiskOnlyMode(unittest.TestCase):
         w.run_disk_only(dry_run=False)
         self.assertEqual(len(self.notify_calls), 2, "must warn again after reset")
 
-    def test_21gb_holds_prior_level_until_22gb(self):
-        """Between the warn line and the +2 GB reset, the alarm state holds."""
+    def test_21gb_after_urgent_holds_at_warning_not_urgent(self):
+        """Recovering through the 20-22 GB band lands at warning, never urgent.
+
+        The warn-line hold only ever suppresses a fresh warning; it must not
+        keep a worse (urgent) status alive past its own 12 GB recovery line.
+        """
         self._mock_free(8)
         w.run_disk_only(dry_run=False)
         self._mock_free(21)
         w.run_disk_only(dry_run=False)
+        self.assertEqual(self._state()["level"], "warning")
+        self.assertEqual(len(self.notify_calls), 1, "recovery to warning must not push")
+
+    def test_10point1gb_after_urgent_holds_at_urgent_until_12gb(self):
+        """Below the urgent line's own +2 GB recovery point, urgent holds."""
+        self._mock_free(9.9)
+        w.run_disk_only(dry_run=False)
+        self._mock_free(10.1)
+        w.run_disk_only(dry_run=False)
         self.assertEqual(self._state()["level"], "urgent")
+
+    def test_12gb_after_urgent_drops_to_warning(self):
+        self._mock_free(9.9)
+        w.run_disk_only(dry_run=False)
+        self._mock_free(12)
+        w.run_disk_only(dry_run=False)
+        self.assertEqual(self._state()["level"], "warning")
+
+    def test_flap_across_urgent_line_within_an_hour_sends_once(self):
+        """9.9, 10.1, 9.9 GB in quick succession: one push, not three."""
+        for free_gb in (9.9, 10.1, 9.9):
+            self._mock_free(free_gb)
+            w.run_disk_only(dry_run=False)
         self.assertEqual(len(self.notify_calls), 1)
+        self.assertEqual(self._state()["level"], "urgent")
+
+    def test_flap_across_urgent_line_after_an_hour_sends_again(self):
+        self._mock_free(9.9)
+        w.run_disk_only(dry_run=False)
+        self.assertEqual(len(self.notify_calls), 1)
+
+        state = self._state()
+        state["last_urgent_notified"] = (w.NOW - timedelta(hours=2)).isoformat()
+        w.DISK_STATE_FILE.write_text(json.dumps(state))
+
+        for free_gb in (10.1, 9.9):
+            self._mock_free(free_gb)
+            w.run_disk_only(dry_run=False)
+        self.assertEqual(len(self.notify_calls), 2)
 
     def test_dry_run_sends_nothing_and_leaves_no_state(self):
         self._mock_free(8)
         w.run_disk_only(dry_run=True)
         self.assertEqual(self.notify_calls, [])
         self.assertFalse(w.DISK_STATE_FILE.exists())
+
+    def test_dry_run_prints_effective_level_from_existing_state(self):
+        """The dry-run level must match what a real run would use (read-only)."""
+        self._mock_free(8)
+        w.run_disk_only(dry_run=False)  # urgent, recorded in state
+
+        self._mock_free(21)  # in the 20-22 GB band: a real run would show warning
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            w.run_disk_only(dry_run=True)
+        self.assertIn("level: warning", buf.getvalue())
+        # Read-only: state and notifications are untouched by the dry run.
+        self.assertEqual(self._state()["level"], "urgent")
+        self.assertEqual(len(self.notify_calls), 1)
 
     def test_dry_run_after_real_state_does_not_touch_it(self):
         """A dry run must not clear state that would suppress a later real alert."""

@@ -13,11 +13,15 @@
     "file-organizer-scan": 200,
     "church-announcements-summary": 200,
     "ai-system-audit": 840,
+    "ai-system-audit-harness": 840,
     "projects-map": 30,
     "church-data-backup": 30,
     "docs-scout-daily": 30,
     "docs-scout-weekly": 200,
-    "om-reporting-base-ingest": 200
+    "om-reporting-base-ingest": 200,
+    "browser-shield-refresh-archive": 200,
+    "browser-shield-refresh-watv-truth": 200,
+    "wmc-filepull": 360
   },
   "job_to_label": {
     "song-ingest": "com.anthony.song-ingest",
@@ -34,9 +38,14 @@
     "docs-scout-weekly": "com.anthony.docs-scout-weekly",
     "om-reporting-base-ingest": "com.anthony.om-reporting-ingest"
   },
+  "_ignore_jobs_comment": "ignore_jobs holds heartbeat job names (not launchd labels): rotation carries each job's last line forward forever, so a job that stopped on purpose alarms until it is listed here. academy-quiz-sync: paused, see _paused_jobs_comment (this entry used to hold the label com.lvzion.academy-quiz-sync, which matched no job). organize-downloads: retired 2026-09-22, plist in ~/Automation/_disabled. family-budget-backup: Family Budget retired, plist moved to the Trash 2026-09-30. coordinator-note and browser-shield-ahnsahnghong-com-emergency-archive: one-off 2026-09-22 lines (a plan note and Browser Shield test-suite output), not jobs.",
   "ignore_jobs": [
     "com.anthony.plaud-transcribe",
-    "com.lvzion.academy-quiz-sync"
+    "academy-quiz-sync",
+    "organize-downloads",
+    "family-budget-backup",
+    "coordinator-note",
+    "browser-shield-ahnsahnghong-com-emergency-archive"
   ],
   "heartbeat_failure_ignored_jobs": [
     "docs-scout-weekly",

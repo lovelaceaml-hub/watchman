@@ -221,9 +221,11 @@ class TestSilentJobDetection(unittest.TestCase):
         self.assertEqual(issues, [])
 
     def test_the_real_academy_failure_would_have_been_caught(self):
-        """The job that died on 22 July and nothing noticed for four days."""
+        """academy-quiz-sync died on 22 July and nothing noticed for four days.
+        That job is now intentionally unloaded and ignored, so a stand-in
+        daily job replays the same four silent days."""
         issues = []
-        w.check_silent_jobs({"academy-quiz-sync": {"ts": hours_ago(96), "ok": True}}, issues)
+        w.check_silent_jobs({"example-daily-job": {"ts": hours_ago(96), "ok": True}}, issues)
         self.assertEqual(issues[0][0], "silent")
 
 

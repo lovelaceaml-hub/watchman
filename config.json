@@ -16,6 +16,7 @@
     "ai-system-audit-harness": 840,
     "projects-map": 30,
     "church-data-backup": 30,
+    "mac-data-backup": 30,
     "docs-scout-daily": 30,
     "docs-scout-weekly": 200,
     "om-reporting-base-ingest": 200,
@@ -34,6 +35,7 @@
     "watchman-disk": "com.anthony.watchman-disk",
     "projects-map": "com.anthony.projects-map",
     "church-data-backup": "com.anthony.church-data-backup",
+    "mac-data-backup": "com.anthony.mac-data-backup",
     "docs-scout-daily": "com.anthony.docs-scout-daily",
     "docs-scout-weekly": "com.anthony.docs-scout-weekly",
     "om-reporting-base-ingest": "com.anthony.om-reporting-ingest"

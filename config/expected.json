@@ -1,0 +1,1383 @@
+{
+  "$schema": "./expected.schema.json",
+  "_comment": "Single source of truth for what should report and how often, read by watchman.py on the Mac and synced to ops.expected for the cloud monitor. See docs/HEARTBEAT-SCHEMA.md. Silence limit = max_silence_hours (or interval_minutes + grace_minutes). state: active alerts, paused and retired never alert, planned is ignored until the shipping lane switches it to active.",
+  "version": 1,
+  "jobs": [
+    {
+      "id": "mac-alive",
+      "host": "mac",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "high",
+      "schedule": {
+        "cron": "*/10 * * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 10,
+      "max_silence_hours": 6,
+      "escalate_after_hours": 12,
+      "detail": "drop",
+      "needs_mac": false,
+      "notes": "Sent by watchman.py --beacon (watchman-disk, every 10 min). Longest ledger gap Sept 25 to Oct 5 was 5.5 h. Default priority at 6 h, high at 12 h. Also a healthchecks.io check."
+    },
+    {
+      "id": "mac-services",
+      "host": "mac",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "interval_minutes": 10,
+      "max_silence_hours": 1,
+      "fail_threshold": 2,
+      "detail": "allow",
+      "needs_mac": true,
+      "notes": "Rolled-up beacon beat: fail when any process-evidence KeepAlive service is not running. Two consecutive fails (20 min) before an alert so a KeepAlive restart does not page."
+    },
+    {
+      "id": "song-ingest",
+      "host": "mac",
+      "label": "com.anthony.song-ingest",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "high",
+      "schedule": {
+        "cron": "*/5 * * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 5,
+      "max_silence_hours": 1,
+      "detail": "allow",
+      "needs_mac": true,
+      "notes": "Signal pipeline on the Mac until the VM cutover (signal-song-ingest)."
+    },
+    {
+      "id": "church-announcements",
+      "host": "mac",
+      "label": "com.anthony.church-announcements",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": {
+        "cron": "*/5 * * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 5,
+      "max_silence_hours": 1,
+      "detail": "allow",
+      "needs_mac": true
+    },
+    {
+      "id": "church-announcements-summary",
+      "host": "mac",
+      "label": "com.anthony.church-announcements-summary",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": {
+        "cron": "0 22 * * 5",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 10080,
+      "max_silence_hours": 200,
+      "detail": "allow",
+      "needs_mac": true
+    },
+    {
+      "id": "zoom-reports",
+      "host": "mac",
+      "label": "com.anthony.zoom-reports",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": {
+        "cron": "0 9 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 30,
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Moves to zoom-pull (Apps Script) per the hybrid lane."
+    },
+    {
+      "id": "watchman",
+      "host": "mac",
+      "label": "com.anthony.watchman",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "high",
+      "schedule": {
+        "cron": "0 3,8 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 720,
+      "max_silence_hours": 30,
+      "detail": "allow",
+      "needs_mac": true
+    },
+    {
+      "id": "watchman-disk",
+      "host": "mac",
+      "label": "com.anthony.watchman-disk",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": {
+        "cron": "*/10 * * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 10,
+      "max_silence_hours": 1,
+      "detail": "allow",
+      "needs_mac": true
+    },
+    {
+      "id": "file-organizer-scan",
+      "host": "mac",
+      "label": "com.anthony.file-organizer-scan",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": {
+        "cron": "30 9 * * 0",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 10080,
+      "max_silence_hours": 200,
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "ai-system-audit",
+      "host": "mac",
+      "label": "com.anthony.ai-system-audit",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "digest",
+      "schedule": {
+        "cron": "0 10 1 * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 43200,
+      "max_silence_hours": 840,
+      "fail_threshold": 2,
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "status attention = audit findings, which is warn (digest), never a page."
+    },
+    {
+      "id": "ai-system-audit-harness",
+      "host": "mac",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "digest",
+      "schedule": {
+        "cron": "0 10 1 * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 43200,
+      "max_silence_hours": 840,
+      "fail_threshold": 2,
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Written by the same monthly audit run; no LaunchAgent of its own."
+    },
+    {
+      "id": "projects-map",
+      "host": "mac",
+      "label": "com.anthony.projects-map",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": {
+        "cron": "30 7 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 30,
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "church-data-backup",
+      "host": "mac",
+      "label": "com.anthony.church-data-backup",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "high",
+      "schedule": {
+        "cron": "30 3 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 30,
+      "fail_threshold": 1,
+      "detail": "allow",
+      "needs_mac": true,
+      "notes": "Retired after 7 green church-cloud-backup nights (backup lane A-8)."
+    },
+    {
+      "id": "mac-data-backup",
+      "host": "mac",
+      "label": "com.anthony.mac-data-backup",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "high",
+      "schedule": {
+        "cron": "30 4 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 30,
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "docs-scout-daily",
+      "host": "mac",
+      "label": "com.anthony.docs-scout-daily",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": {
+        "cron": "20 8 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 30,
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "docs-scout-weekly",
+      "host": "mac",
+      "label": "com.anthony.docs-scout-weekly",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": {
+        "cron": "40 8 * * 0",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 10080,
+      "max_silence_hours": 200,
+      "fail_threshold": 2,
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Replaces the heartbeat_failure_ignored_jobs entry: two failed weeks in a row now alert."
+    },
+    {
+      "id": "work-ingest",
+      "host": "mac",
+      "ledger_job": "om-reporting-base-ingest",
+      "label": "com.anthony.om-reporting-ingest",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": null,
+      "interval_minutes": 1440,
+      "max_silence_hours": 200,
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Event-driven (WatchPaths). Neutral id; no detail ever leaves the Mac."
+    },
+    {
+      "id": "work-filepull",
+      "host": "mac",
+      "ledger_job": "wmc-filepull",
+      "label": "com.wmcacademy.filepull",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": null,
+      "interval_minutes": 1440,
+      "max_silence_hours": 360,
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Event-driven (WatchPaths). Neutral id."
+    },
+    {
+      "id": "browser-shield-refresh-archive",
+      "host": "mac",
+      "label": "com.anthony.browser-shield.refresh-archive",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": {
+        "cron": "0 2 * * 6",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 10080,
+      "max_silence_hours": 200,
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "browser-shield-refresh-watv-truth",
+      "host": "mac",
+      "label": "com.anthony.browser-shield.refresh-watv-truth",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": {
+        "cron": "30 3 * * 6",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 10080,
+      "max_silence_hours": 200,
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "browser-shield-watv-emergency-archive",
+      "host": "mac",
+      "label": "com.anthony.browser-shield.watv-emergency-archive",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": {
+        "cron": "10 1 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 30,
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Was an implicit 30 h default; now explicit. Moves to browser-shield-archive (gha)."
+    },
+    {
+      "id": "mymemo-online-mission",
+      "host": "mac",
+      "label": "com.anthony.mymemo-online-mission",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "high",
+      "schedule": {
+        "cron": "0 1 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 30,
+      "start_timeout_minutes": 120,
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Was an implicit 30 h default. start_timeout applies once the writer emits status start then ok (My Memo lane)."
+    },
+    {
+      "id": "mymemo-helper",
+      "host": "mac",
+      "label": "com.anthony.mymemo-helper",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": null,
+      "interval_minutes": 30,
+      "max_silence_hours": 6,
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Was an implicit 30 h default; beats every 30 minutes. fleet-health used 120 min; 6 h avoids a false alarm right after the Mac wakes."
+    },
+    {
+      "id": "work-deposits",
+      "host": "mac",
+      "label": "com.anthony.om-rcm-deposits",
+      "evidence": "log_mtime",
+      "state": "active",
+      "severity": "default",
+      "interval_minutes": 30,
+      "max_silence_hours": 2.0,
+      "path": "/Users/anthony/Library/Logs/om-rcm-deposits.log",
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Neutral id. The log is read for its modification time only, never its contents."
+    },
+    {
+      "id": "work-insights",
+      "host": "mac",
+      "label": "com.anthony.om-rcm-insights",
+      "evidence": "log_mtime",
+      "state": "active",
+      "severity": "default",
+      "interval_minutes": 1440,
+      "max_silence_hours": 30.0,
+      "path": "/Users/anthony/Library/Logs/om-rcm-insights.log",
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Neutral id. The deposits job also appends to this log, so a fresh mtime cannot alone prove the 07:00 run."
+    },
+    {
+      "id": "ai-usage-claude-refresh",
+      "host": "mac",
+      "label": "com.anthony.ai-usage-claude-refresh",
+      "evidence": "log_mtime",
+      "state": "active",
+      "severity": "digest",
+      "interval_minutes": 240,
+      "max_silence_hours": 8.0,
+      "path": "/Users/anthony/Projects/ai-usage-dashboard/data/claude-refresh.log",
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "ai-usage-collector",
+      "host": "mac",
+      "label": "com.anthony.ai-usage-collector",
+      "evidence": "log_mtime",
+      "state": "active",
+      "severity": "digest",
+      "interval_minutes": 5,
+      "max_silence_hours": 0.5,
+      "path": "/Users/anthony/Projects/ai-usage-dashboard/data/launchd-collector.log",
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "claudechatarchive",
+      "host": "mac",
+      "label": "com.anthony.claudechatarchive",
+      "evidence": "log_mtime",
+      "state": "active",
+      "severity": "digest",
+      "interval_minutes": 360,
+      "max_silence_hours": 12.0,
+      "path": "/Users/anthony/Claude Chat Archive/archive-log.txt",
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "waple-to-music",
+      "host": "mac",
+      "label": "com.anthony.waple-to-music",
+      "evidence": "log_mtime",
+      "state": "active",
+      "severity": "digest",
+      "interval_minutes": 30,
+      "max_silence_hours": 1.5,
+      "path": "/Users/anthony/.waple-to-music/agent.out",
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "personal-plaud",
+      "host": "mac",
+      "label": "com.anthony.personal-plaud",
+      "evidence": "log_mtime",
+      "state": "active",
+      "severity": "default",
+      "interval_minutes": 60,
+      "max_silence_hours": 30.0,
+      "path": "/Users/anthony/Projects/personal-plaud/data/service.out.log",
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "KeepAlive service with daily request traffic, so its log mtime is a real signal (fleet-health rule)."
+    },
+    {
+      "id": "fleet-health",
+      "host": "mac",
+      "label": "com.anthony.fleet-health",
+      "evidence": "log_mtime",
+      "state": "active",
+      "severity": "digest",
+      "interval_minutes": 1440,
+      "max_silence_hours": 30.0,
+      "path": "/Users/anthony/Library/Logs/fleet-health.log",
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Retire after the 7-day side-by-side (spec 1.6 step 5): set state retired."
+    },
+    {
+      "id": "browser-shield-helper",
+      "host": "mac",
+      "label": "com.anthony.browser-shield.helper",
+      "evidence": "process",
+      "state": "active",
+      "severity": "default",
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "personal-flow",
+      "host": "mac",
+      "label": "com.anthony.personal-flow",
+      "evidence": "process",
+      "state": "active",
+      "severity": "default",
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "preaching-companion",
+      "host": "mac",
+      "label": "com.anthony.preaching-companion",
+      "evidence": "process",
+      "state": "active",
+      "severity": "default",
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "video-transcriber",
+      "host": "mac",
+      "label": "com.anthony.video-transcriber",
+      "evidence": "process",
+      "state": "active",
+      "severity": "default",
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "household-budget-dashboard",
+      "host": "mac",
+      "label": "com.anthony.household-budget-dashboard",
+      "evidence": "process",
+      "state": "active",
+      "severity": "default",
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "link-router",
+      "host": "mac",
+      "label": "com.anthony.link-router",
+      "evidence": "process",
+      "state": "active",
+      "severity": "default",
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "menu-launchers",
+      "host": "mac",
+      "label": "com.anthony.menu-launchers",
+      "evidence": "process",
+      "state": "active",
+      "severity": "default",
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "ai-usage-app",
+      "host": "mac",
+      "label": "com.anthony.ai-usage-app",
+      "evidence": "manual",
+      "state": "active",
+      "severity": "digest",
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "RunAtLoad menu bar app with no periodic evidence; listed, never flagged."
+    },
+    {
+      "id": "the-room",
+      "host": "mac",
+      "label": "com.anthony.the-room",
+      "evidence": "none",
+      "state": "paused",
+      "severity": "digest",
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Deliberately unloaded (Room mothball)."
+    },
+    {
+      "id": "claude-remote-control",
+      "host": "mac",
+      "label": "com.anthony.claude-remote-control",
+      "evidence": "none",
+      "state": "paused",
+      "severity": "digest",
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Deliberately unloaded."
+    },
+    {
+      "id": "academy-quiz-sync",
+      "host": "mac",
+      "label": "com.lvzion.academy-quiz-sync",
+      "evidence": "none",
+      "state": "paused",
+      "severity": "digest",
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Paused 2026-08-28; Mac sync retired, no cloud sync now (decision 12)."
+    },
+    {
+      "id": "organize-downloads",
+      "host": "mac",
+      "evidence": "none",
+      "state": "retired",
+      "severity": "digest",
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Retired 2026-09-22, plist in ~/Automation/_disabled."
+    },
+    {
+      "id": "family-budget-backup",
+      "host": "mac",
+      "evidence": "none",
+      "state": "retired",
+      "severity": "digest",
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Family Budget retired 2026-09-30."
+    },
+    {
+      "id": "plaud-transcribe",
+      "host": "mac",
+      "ledger_job": "com.anthony.plaud-transcribe",
+      "evidence": "none",
+      "state": "retired",
+      "severity": "digest",
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Old ledger name kept so the line is recognised and ignored."
+    },
+    {
+      "id": "email-cleaner",
+      "host": "mac",
+      "evidence": "none",
+      "state": "retired",
+      "severity": "digest",
+      "detail": "drop",
+      "needs_mac": true
+    },
+    {
+      "id": "coordinator-note",
+      "host": "mac",
+      "evidence": "none",
+      "state": "retired",
+      "severity": "digest",
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "One-off 2026-09-22 ledger line, not a job."
+    },
+    {
+      "id": "browser-shield-ahnsahnghong-com-emergency-archive",
+      "host": "mac",
+      "evidence": "none",
+      "state": "retired",
+      "severity": "digest",
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "One-off 2026-09-22 test-suite line, not a job."
+    },
+    {
+      "id": "ops-monitor",
+      "host": "supabase",
+      "evidence": "external",
+      "state": "active",
+      "severity": "high",
+      "interval_minutes": 10,
+      "detail": "drop",
+      "notes": "healthchecks.io check pinged by every monitor run (period 10 min, grace 30 min)."
+    },
+    {
+      "id": "signal-hub",
+      "host": "vm",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "high",
+      "schedule": {
+        "cron": "*/5 * * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 5,
+      "max_silence_hours": 0.5,
+      "detail": "drop",
+      "needs_mac": false,
+      "notes": "VM heartbeat.sh every 5 min (Signal lane 7.3)."
+    },
+    {
+      "id": "signal-song-ingest",
+      "host": "vm",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "high",
+      "schedule": {
+        "cron": "*/5 * * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 5,
+      "max_silence_hours": 1,
+      "detail": "allow",
+      "needs_mac": false
+    },
+    {
+      "id": "signal-announcements",
+      "host": "vm",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "*/5 * * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 5,
+      "max_silence_hours": 1,
+      "detail": "allow",
+      "needs_mac": false
+    },
+    {
+      "id": "signal-announcements-summary",
+      "host": "vm",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "0 22 * * 5",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 10080,
+      "max_silence_hours": 200,
+      "detail": "allow",
+      "needs_mac": false
+    },
+    {
+      "id": "signal-hub-backup",
+      "host": "vm",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "high",
+      "schedule": {
+        "cron": "30 2 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 30,
+      "detail": "drop",
+      "needs_mac": false
+    },
+    {
+      "id": "church-cloud-backup",
+      "host": "gha",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "high",
+      "schedule": {
+        "cron": "23 10 * * *",
+        "tz": "UTC"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 27,
+      "detail": "allow",
+      "needs_mac": false,
+      "start_timeout_minutes": 120,
+      "notes": "Backup lane: start, ok/fail; period 24 h, grace 3 h."
+    },
+    {
+      "id": "church-backup-rehearsal",
+      "host": "gha",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "41 11 1 * *",
+        "tz": "UTC"
+      },
+      "interval_minutes": 43200,
+      "max_silence_hours": 840,
+      "detail": "drop",
+      "needs_mac": false,
+      "start_timeout_minutes": 120,
+      "notes": "Monthly restore rehearsal (church-data-backup restore-rehearsal workflow); 35-day period."
+    },
+    {
+      "id": "browser-shield-archive",
+      "host": "gha",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "10 1 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 30,
+      "detail": "drop",
+      "needs_mac": false,
+      "job": "browser-shield-watv-emergency-archive",
+      "start_timeout_minutes": 60,
+      "notes": "browser-shield archive-watv.yml beats the same job name as the Mac job, from host gha."
+    },
+    {
+      "id": "browser-shield-refresh-docx",
+      "host": "gha",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "0 2 * * 6",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 10080,
+      "max_silence_hours": 200,
+      "detail": "drop",
+      "needs_mac": false,
+      "job": "refresh-archive",
+      "notes": "browser-shield refresh-docx.yml (weekly). The two Mac refresh labels retire at cutover."
+    },
+    {
+      "id": "functions-drift-lv-zion-duties",
+      "host": "gha",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "41 14 * * 1",
+        "tz": "UTC"
+      },
+      "interval_minutes": 10080,
+      "max_silence_hours": 200,
+      "detail": "drop",
+      "needs_mac": false,
+      "notes": "worship-duty-app functions-drift.yml (weekly drift check of deployed Functions)."
+    },
+    {
+      "id": "functions-drift-lvz-rooms",
+      "host": "gha",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "23 14 * * 1",
+        "tz": "UTC"
+      },
+      "interval_minutes": 10080,
+      "max_silence_hours": 200,
+      "detail": "drop",
+      "needs_mac": false,
+      "notes": "study-room-scheduler functions-drift.yml."
+    },
+    {
+      "id": "mymemo-online-mission-cloud",
+      "host": "gha",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "high",
+      "schedule": {
+        "cron": "7 1 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 30,
+      "detail": "drop",
+      "needs_mac": false,
+      "job": "mymemo-online-mission",
+      "start_timeout_minutes": 120,
+      "notes": "Cloud runner beats as job mymemo-online-mission with host gha; 1:07 AM PT plus 2:37 AM catch-up (decision 9)."
+    },
+    {
+      "id": "docs-scout-daily-gha",
+      "host": "gha",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "20 8 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 30,
+      "detail": "drop",
+      "needs_mac": false,
+      "job": "docs-scout-daily"
+    },
+    {
+      "id": "docs-scout-weekly-gha",
+      "host": "gha",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "40 8 * * 0",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 10080,
+      "max_silence_hours": 200,
+      "detail": "drop",
+      "needs_mac": false,
+      "job": "docs-scout-weekly",
+      "fail_threshold": 2
+    },
+    {
+      "id": "morning-brief",
+      "host": "routine",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "7 4 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 26,
+      "detail": "drop",
+      "needs_mac": false,
+      "notes": "Beat only after the push succeeds."
+    },
+    {
+      "id": "weekly-report",
+      "host": "routine",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "7 18 * * 0",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 10080,
+      "max_silence_hours": 192,
+      "detail": "drop",
+      "needs_mac": false
+    },
+    {
+      "id": "zoom-pull",
+      "host": "apps-script",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "0 9 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 26,
+      "detail": "drop",
+      "needs_mac": false,
+      "job": "zoom-reports",
+      "notes": "Standalone Apps Script 'MPG Zoom Pull'; pause while the gathering is paused."
+    },
+    {
+      "id": "attendance-ingest",
+      "host": "apps-script",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "0 11 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 26,
+      "detail": "drop",
+      "needs_mac": false,
+      "notes": "Bound ingest; pause while the gathering is paused."
+    },
+    {
+      "id": "wm-schedule-sync",
+      "host": "firebase",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "*/30 * * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 30,
+      "max_silence_hours": 2.5,
+      "detail": "drop",
+      "needs_mac": false,
+      "notes": "wm-groupme-prayer-post wmScheduleSync."
+    },
+    {
+      "id": "wm-groupme-post",
+      "host": "firebase",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "high",
+      "schedule": {
+        "cron": "0 19 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 26,
+      "detail": "drop",
+      "needs_mac": false,
+      "notes": "Paused since Sept 14 (Cloud Scheduler job PAUSED); keep paused until it resumes."
+    },
+    {
+      "id": "worship-duty-reminders",
+      "host": "firebase",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "0 * * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 60,
+      "max_silence_hours": 3,
+      "detail": "drop",
+      "needs_mac": false,
+      "notes": "worship-duty-app dutyReminders, every 60 minutes."
+    },
+    {
+      "id": "worship-sheet-sync",
+      "host": "firebase",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "0 */2 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 120,
+      "max_silence_hours": 5,
+      "detail": "drop",
+      "needs_mac": false,
+      "notes": "worship-duty-app scheduledSheetSync, every 2 hours."
+    },
+    {
+      "id": "worship-serving-members",
+      "host": "firebase",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "30 3 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 26,
+      "detail": "drop",
+      "needs_mac": false,
+      "notes": "worship-duty-app servingMembers."
+    },
+    {
+      "id": "worship-song-history",
+      "host": "firebase",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "*/30 * * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 30,
+      "max_silence_hours": 2.5,
+      "detail": "drop",
+      "needs_mac": false,
+      "notes": "worship-duty-app songHistoryRecorder."
+    },
+    {
+      "id": "worship-yearly-services",
+      "host": "firebase",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "digest",
+      "schedule": {
+        "cron": "0 6 1 11 *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 525600,
+      "max_silence_hours": 9000,
+      "detail": "drop",
+      "needs_mac": false,
+      "notes": "worship-duty-app yearlyServices, Nov 1."
+    },
+    {
+      "id": "preaching-partner-reminders",
+      "host": "vercel",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "0 11 * * *",
+        "tz": "UTC"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 26,
+      "detail": "drop",
+      "needs_mac": false
+    },
+    {
+      "id": "preaching-lv-zion-backup",
+      "host": "vercel",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "30 11 * * *",
+        "tz": "UTC"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 26,
+      "detail": "drop",
+      "needs_mac": false
+    },
+    {
+      "id": "preaching-lv-zion-maintenance",
+      "host": "vercel",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "0 12 * * *",
+        "tz": "UTC"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 26,
+      "detail": "drop",
+      "needs_mac": false
+    },
+    {
+      "id": "preaching-worship-notifications",
+      "host": "vercel",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "30 12 * * *",
+        "tz": "UTC"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 26,
+      "detail": "drop",
+      "needs_mac": false
+    },
+    {
+      "id": "preaching-partner-outbox",
+      "host": "vercel",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "0 13 * * *",
+        "tz": "UTC"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 26,
+      "detail": "drop",
+      "needs_mac": false
+    },
+    {
+      "id": "watv-archive-seed",
+      "host": "gha",
+      "evidence": "heartbeat",
+      "state": "paused",
+      "severity": "digest",
+      "detail": "drop",
+      "notes": "One-off seeding runs of archive-watv.yml; recognised, never alerts."
+    },
+    {
+      "id": "gha-scheduled",
+      "host": "gha",
+      "evidence": "gha_run",
+      "state": "active",
+      "severity": "default",
+      "owner": "lovelaceaml-hub",
+      "detail": "drop",
+      "notes": "monitor polls every 30 min when GH_ACTIONS_READ is set: any scheduled workflow whose latest run failed."
+    },
+    {
+      "id": "site-lvrooms",
+      "host": "supabase",
+      "evidence": "uptime",
+      "state": "active",
+      "severity": "high",
+      "url": "https://lvrooms.web.app/",
+      "expect": "up",
+      "expect_status": 200,
+      "detail": "drop",
+      "expect_marker": "Study Rooms"
+    },
+    {
+      "id": "site-lvrooms-lobby",
+      "host": "supabase",
+      "evidence": "uptime",
+      "state": "active",
+      "severity": "high",
+      "url": "https://lvrooms.web.app/api/lobby-schedule",
+      "expect": "up",
+      "expect_status": 200,
+      "detail": "drop",
+      "notes": "Rooms lobby TV feed (function publicLobbySchedule)."
+    },
+    {
+      "id": "site-lvz-tours-2026",
+      "host": "supabase",
+      "evidence": "uptime",
+      "state": "active",
+      "severity": "default",
+      "url": "https://lvz-tours-2026.web.app/",
+      "expect": "up",
+      "expect_status": 200,
+      "detail": "drop",
+      "expect_marker": "Exhibition Tours"
+    },
+    {
+      "id": "site-lv-zion-service",
+      "host": "supabase",
+      "evidence": "uptime",
+      "state": "active",
+      "severity": "default",
+      "url": "https://lv-zion-service.web.app/",
+      "expect": "up",
+      "expect_status": 200,
+      "detail": "drop",
+      "expect_marker": "LV Zion Service"
+    },
+    {
+      "id": "site-lv-zion-duties",
+      "host": "supabase",
+      "evidence": "uptime",
+      "state": "active",
+      "severity": "high",
+      "url": "https://lv-zion-duties.web.app/",
+      "expect": "up",
+      "expect_status": 200,
+      "detail": "drop",
+      "expect_marker": "Worship Service"
+    },
+    {
+      "id": "site-worship-calendar-feed",
+      "host": "supabase",
+      "evidence": "uptime",
+      "state": "active",
+      "severity": "high",
+      "url": "https://lv-zion-duties.web.app/ics/B.%20Anthony",
+      "expect": "up",
+      "expect_status": 200,
+      "detail": "drop",
+      "expect_marker": "BEGIN:VCALENDAR",
+      "notes": "The documented example feed the release workflow also checks."
+    },
+    {
+      "id": "site-lv-wm-prayer",
+      "host": "supabase",
+      "evidence": "uptime",
+      "state": "active",
+      "severity": "high",
+      "url": "https://lv-wm-prayer.web.app/",
+      "expect": "up",
+      "expect_status": 200,
+      "detail": "drop",
+      "expect_marker": "Morning Prayer"
+    },
+    {
+      "id": "site-mothers-love",
+      "host": "supabase",
+      "evidence": "uptime",
+      "state": "active",
+      "severity": "high",
+      "url": "https://mothers-love.vercel.app/",
+      "expect": "up",
+      "expect_status": 200,
+      "detail": "drop",
+      "expect_marker": "Mother"
+    },
+    {
+      "id": "site-lv-preaching",
+      "host": "supabase",
+      "evidence": "uptime",
+      "state": "active",
+      "severity": "high",
+      "url": "https://lv-preaching.vercel.app/",
+      "expect": "up",
+      "expect_status": 200,
+      "detail": "drop",
+      "expect_marker": "LV Zion App"
+    },
+    {
+      "id": "site-lvzion",
+      "host": "supabase",
+      "evidence": "uptime",
+      "state": "active",
+      "severity": "high",
+      "url": "https://lvzion.vercel.app/",
+      "expect": "up",
+      "expect_status": 200,
+      "detail": "drop",
+      "expect_marker": "LV Zion App"
+    },
+    {
+      "id": "site-lv-mission-app",
+      "host": "supabase",
+      "evidence": "uptime",
+      "state": "paused",
+      "severity": "high",
+      "url": "https://lv-mission-app.vercel.app/",
+      "expect": "up",
+      "expect_status": 200,
+      "detail": "drop",
+      "notes": "Answered 503 DEPLOYMENT_PAUSED on 2026-10-06; set active once the Vercel project is resumed."
+    },
+    {
+      "id": "site-bible-study-contact-tracker",
+      "host": "supabase",
+      "evidence": "uptime",
+      "state": "active",
+      "severity": "high",
+      "url": "https://bible-study-contact-tracker.vercel.app/",
+      "expect": "up",
+      "expect_status": 200,
+      "detail": "drop",
+      "expect_marker": "Bible Study Contact Tracker"
+    },
+    {
+      "id": "site-academy-quiz-app",
+      "host": "supabase",
+      "evidence": "uptime",
+      "state": "active",
+      "severity": "high",
+      "url": "https://academy-quiz-app.vercel.app/",
+      "expect": "up",
+      "expect_status": 200,
+      "detail": "drop",
+      "expect_marker": "Academy Quiz"
+    },
+    {
+      "id": "supabase-auth-health",
+      "host": "supabase",
+      "evidence": "uptime",
+      "state": "active",
+      "severity": "high",
+      "url": "https://cvuwdlmlukepwfffpgdu.supabase.co/auth/v1/health",
+      "expect": "up",
+      "expect_status": 200,
+      "detail": "drop",
+      "notes": "Supabase API health for project lv-preaching (anon key added by the monitor).",
+      "auth": "supabase-anon"
+    },
+    {
+      "id": "site-family-budget-retired",
+      "host": "supabase",
+      "evidence": "uptime",
+      "state": "active",
+      "severity": "digest",
+      "url": "https://family-budget-blond.vercel.app/",
+      "expect": "down",
+      "expect_status": 200,
+      "detail": "drop",
+      "notes": "App retired Sept 30; alert in the digest while it still answers 200."
+    },
+    {
+      "id": "gh-actions-read-token",
+      "host": "supabase",
+      "evidence": "dated",
+      "state": "planned",
+      "severity": "digest",
+      "rotate_by": null,
+      "detail": "drop",
+      "notes": "Fine-grained PAT for the monitor (1-year expiry). Set rotate_by and state active when created."
+    },
+    {
+      "id": "worship-hosting-deploy-key",
+      "host": "supabase",
+      "evidence": "dated",
+      "state": "active",
+      "severity": "digest",
+      "rotate_by": "2027-09-29",
+      "detail": "drop",
+      "notes": "gh-hosting-deploy@lv-zion-duties (worship-duty-app README)."
+    },
+    {
+      "id": "rooms-hosting-deploy-key",
+      "host": "supabase",
+      "evidence": "dated",
+      "state": "active",
+      "severity": "digest",
+      "rotate_by": "2027-09-28",
+      "detail": "drop",
+      "notes": "gh-hosting-deploy@lvz-rooms (study-room-scheduler README)."
+    }
+  ]
+}

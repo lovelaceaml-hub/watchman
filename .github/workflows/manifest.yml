@@ -1,0 +1,70 @@
+# Tests for Watchman and the cloud monitor, and (on main, once the secret
+# exists) a sync of config/expected.json into ops.expected. Runs only when
+# these files change, so it costs a few minutes a month.
+name: Manifest and tests
+
+on:
+  pull_request:
+    paths:
+      - "config/**"
+      - "manifest.py"
+      - "watchman.py"
+      - "test_watchman.py"
+      - "scripts/**"
+      - "supabase/**"
+      - ".github/workflows/manifest.yml"
+  push:
+    branches: [main]
+    paths:
+      - "config/expected.json"
+      - "config/expected.schema.json"
+      - "manifest.py"
+      - "watchman.py"
+      - "test_watchman.py"
+      - "supabase/**"
+      - ".github/workflows/manifest.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9" # the Mac runs /usr/bin/python3 (3.9)
+      - run: pip install jsonschema==4.23.0
+      - run: python test_watchman.py
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Edge Function tests
+        working-directory: supabase/functions
+        run: deno test --allow-env tests/ && deno lint
+
+  sync:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync expected.json into ops.expected
+        env:
+          OPS_TOKEN_MANIFEST: ${{ secrets.OPS_TOKEN_MANIFEST }}
+          OPS_EXPECTED_URL: https://cvuwdlmlukepwfffpgdu.supabase.co/functions/v1/beat/expected
+        run: |
+          set -euo pipefail
+          if [ -z "${OPS_TOKEN_MANIFEST:-}" ]; then
+            echo "OPS_TOKEN_MANIFEST is not set; skipping the sync (run scripts/manifest-sync-sql.py by hand)."
+            exit 0
+          fi
+          code=$(curl -sS -o /tmp/sync.json -w '%{http_code}' --max-time 30 \
+            -H 'Content-Type: application/json' \
+            -H "X-Ops-Token: ${OPS_TOKEN_MANIFEST}" \
+            --data-binary @config/expected.json "$OPS_EXPECTED_URL")
+          echo "HTTP $code: $(cat /tmp/sync.json)"
+          test "${code:0:1}" = 2

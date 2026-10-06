@@ -10,6 +10,9 @@
     <string>/usr/bin/python3</string>
     <string>/Users/anthony/Projects/watchman/watchman.py</string>
     <string>--disk-only</string>
+    <!-- After the disk check, relay changed jobs and mac-alive to the cloud
+         monitor. A logged no-op until config/ops.json exists. -->
+    <string>--beacon</string>
   </array>
 
   <key>WorkingDirectory</key>

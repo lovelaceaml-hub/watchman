@@ -752,8 +752,8 @@
       "state": "planned",
       "severity": "high",
       "schedule": {
-        "cron": "30 3 * * *",
-        "tz": "America/Los_Angeles"
+        "cron": "23 10 * * *",
+        "tz": "UTC"
       },
       "interval_minutes": 1440,
       "max_silence_hours": 27,
@@ -768,12 +768,16 @@
       "evidence": "heartbeat",
       "state": "planned",
       "severity": "default",
-      "schedule": null,
+      "schedule": {
+        "cron": "41 11 1 * *",
+        "tz": "UTC"
+      },
       "interval_minutes": 43200,
       "max_silence_hours": 840,
       "detail": "drop",
       "needs_mac": false,
-      "notes": "Monthly restore rehearsal; 35-day period."
+      "start_timeout_minutes": 120,
+      "notes": "Monthly restore rehearsal (church-data-backup restore-rehearsal workflow); 35-day period."
     },
     {
       "id": "browser-shield-archive",
@@ -788,7 +792,59 @@
       "interval_minutes": 1440,
       "max_silence_hours": 30,
       "detail": "drop",
-      "needs_mac": false
+      "needs_mac": false,
+      "job": "browser-shield-watv-emergency-archive",
+      "start_timeout_minutes": 60,
+      "notes": "browser-shield archive-watv.yml beats the same job name as the Mac job, from host gha."
+    },
+    {
+      "id": "browser-shield-refresh-docx",
+      "host": "gha",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "0 2 * * 6",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 10080,
+      "max_silence_hours": 200,
+      "detail": "drop",
+      "needs_mac": false,
+      "job": "refresh-archive",
+      "notes": "browser-shield refresh-docx.yml (weekly). The two Mac refresh labels retire at cutover."
+    },
+    {
+      "id": "functions-drift-lv-zion-duties",
+      "host": "gha",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "41 14 * * 1",
+        "tz": "UTC"
+      },
+      "interval_minutes": 10080,
+      "max_silence_hours": 200,
+      "detail": "drop",
+      "needs_mac": false,
+      "notes": "worship-duty-app functions-drift.yml (weekly drift check of deployed Functions)."
+    },
+    {
+      "id": "functions-drift-lvz-rooms",
+      "host": "gha",
+      "evidence": "heartbeat",
+      "state": "planned",
+      "severity": "default",
+      "schedule": {
+        "cron": "23 14 * * 1",
+        "tz": "UTC"
+      },
+      "interval_minutes": 10080,
+      "max_silence_hours": 200,
+      "detail": "drop",
+      "needs_mac": false,
+      "notes": "study-room-scheduler functions-drift.yml."
     },
     {
       "id": "mymemo-online-mission-cloud",
@@ -886,6 +942,7 @@
       "max_silence_hours": 26,
       "detail": "drop",
       "needs_mac": false,
+      "job": "zoom-reports",
       "notes": "Standalone Apps Script 'MPG Zoom Pull'; pause while the gathering is paused."
     },
     {
@@ -1090,6 +1147,15 @@
       "max_silence_hours": 26,
       "detail": "drop",
       "needs_mac": false
+    },
+    {
+      "id": "watv-archive-seed",
+      "host": "gha",
+      "evidence": "heartbeat",
+      "state": "paused",
+      "severity": "digest",
+      "detail": "drop",
+      "notes": "One-off seeding runs of archive-watv.yml; recognised, never alerts."
     },
     {
       "id": "gha-scheduled",

@@ -50,3 +50,8 @@
 !.github/
 !.github/workflows/
 !.github/workflows/*.yml
+
+# Cloud session policy (rendered by claude-config); the rest of .claude/ stays local.
+!.claude/
+!.claude/rules/
+!.claude/rules/anthony-policy.md

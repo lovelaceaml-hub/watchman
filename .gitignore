@@ -26,3 +26,8 @@
 # even if someone widens the config/ rule later.
 
 # data/ holds run state, the last report, and the log. Never backed up.
+
+# Cloud session policy (rendered by claude-config); the rest of .claude/ stays local.
+!.claude/
+!.claude/rules/
+!.claude/rules/anthony-policy.md

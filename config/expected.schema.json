@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/lovelaceaml-hub/watchman/config/expected.schema.json",
+  "title": "Watchman expected-schedule manifest",
+  "description": "What should report, from where, and how often. Read by watchman.py on the Mac and synced into ops.expected for the cloud monitor.",
+  "type": "object",
+  "required": ["version", "jobs"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string"},
+    "_comment": {"type": "string"},
+    "version": {"const": 1},
+    "jobs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/job"}
+    }
+  },
+  "$defs": {
+    "jobId": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,63}$"},
+    "job": {
+      "type": "object",
+      "required": ["id", "host", "evidence", "state", "severity"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/jobId"},
+        "job": {"$ref": "#/$defs/jobId"},
+        "ledger_job": {"type": "string", "minLength": 1, "maxLength": 128},
+        "host": {"enum": ["mac", "gha", "vm", "firebase", "vercel", "apps-script", "routine", "supabase"]},
+        "label": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$"},
+        "evidence": {"enum": ["heartbeat", "log_mtime", "process", "uptime", "gha_run", "dated", "manual", "external", "none"]},
+        "state": {"enum": ["active", "paused", "retired", "planned"]},
+        "severity": {"enum": ["high", "default", "digest"]},
+        "schedule": {
+          "type": ["object", "null"],
+          "required": ["cron", "tz"],
+          "additionalProperties": false,
+          "properties": {
+            "cron": {"type": "string", "pattern": "^\\S+( \\S+){4}$"},
+            "tz": {"type": "string", "minLength": 1}
+          }
+        },
+        "interval_minutes": {"type": "integer", "minimum": 1},
+        "grace_minutes": {"type": "integer", "minimum": 0},
+        "max_silence_hours": {"type": "number", "exclusiveMinimum": 0},
+        "escalate_after_hours": {"type": "number", "exclusiveMinimum": 0},
+        "fail_threshold": {"type": "integer", "minimum": 1, "maximum": 10},
+        "start_timeout_minutes": {"type": ["integer", "null"], "minimum": 1},
+        "detail": {"enum": ["allow", "drop"]},
+        "needs_mac": {"type": "boolean"},
+        "rotate_by": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+        "path": {"type": "string", "pattern": "^/"},
+        "url": {"type": "string", "pattern": "^https://"},
+        "expect": {"enum": ["up", "down"]},
+        "expect_status": {"type": "integer", "minimum": 100, "maximum": 599},
+        "expect_marker": {"type": "string", "minLength": 1, "maxLength": 120},
+        "auth": {"enum": ["supabase-anon"]},
+        "owner": {"type": "string", "pattern": "^[A-Za-z0-9-]+$"},
+        "repo": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$"},
+        "workflow": {"type": "string", "minLength": 1},
+        "fleet": {"type": "boolean"},
+        "notes": {"type": "string"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"evidence": {"enum": ["heartbeat", "log_mtime"]}, "state": {"const": "active"}}, "required": ["evidence", "state"]},
+          "then": {"anyOf": [{"required": ["max_silence_hours"]}, {"required": ["interval_minutes"]}]}
+        },
+        {
+          "if": {"properties": {"evidence": {"const": "log_mtime"}}, "required": ["evidence"]},
+          "then": {"required": ["path"], "properties": {"host": {"const": "mac"}}}
+        },
+        {
+          "if": {"properties": {"evidence": {"const": "process"}}, "required": ["evidence"]},
+          "then": {"required": ["label"], "properties": {"host": {"const": "mac"}}}
+        },
+        {
+          "if": {"properties": {"evidence": {"const": "uptime"}}, "required": ["evidence"]},
+          "then": {"required": ["url"]}
+        },
+        {
+          "if": {"properties": {"evidence": {"const": "gha_run"}}, "required": ["evidence"]},
+          "then": {"anyOf": [{"required": ["owner"]}, {"required": ["repo"]}]}
+        },
+        {
+          "if": {"properties": {"evidence": {"const": "dated"}}, "required": ["evidence"]},
+          "then": {"required": ["rotate_by"]}
+        },
+        {
+          "if": {"required": ["ledger_job"]},
+          "then": {"properties": {"host": {"const": "mac"}}}
+        }
+      ]
+    }
+  }
+}

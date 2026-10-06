@@ -1,0 +1,16 @@
+# Supabase CLI settings for the Watchman cloud monitor only (project
+# lv-preaching, ref cvuwdlmlukepwfffpgdu). The functions check their own
+# X-Ops-Token, so the gateway JWT check is off for each of them.
+project_id = "cvuwdlmlukepwfffpgdu"
+
+[functions.beat]
+verify_jwt = false
+
+[functions.monitor]
+verify_jwt = false
+
+[functions.notify]
+verify_jwt = false
+
+[functions.status]
+verify_jwt = false

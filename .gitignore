@@ -7,6 +7,7 @@
 !CLAUDE.md
 !README.md
 !watchman.py
+!manifest.py
 !test_watchman.py
 !config.json
 
@@ -18,11 +19,34 @@
 
 !scripts/
 !scripts/*.sh
+!scripts/*.py
 
 !config/
 !config/notify.example.json
+!config/ops.example.json
+!config/expected.json
+!config/expected.schema.json
+!config/heartbeat.schema.json
+# config/ops.json (beat URL, Mac token, healthchecks ping URL) follows the
+# same rule as notify.json: real, chmod 600, never allow-listed.
 # config/notify.json is the real, permission-restricted (chmod 600) ntfy
 # secret — deliberately NOT allow-listed above, so it stays out of Git
 # even if someone widens the config/ rule later.
 
 # data/ holds run state, the last report, and the log. Never backed up.
+
+# Cloud monitor (Supabase project lv-preaching, schema ops): migrations,
+# Edge Functions and their tests. No secrets live in these files; Edge
+# secrets are set in the Supabase dashboard.
+!supabase/
+!supabase/config.toml
+!supabase/migrations/
+!supabase/migrations/*.sql
+!supabase/functions/
+!supabase/functions/*/
+!supabase/functions/*/*.ts
+!supabase/functions/deno.json
+
+!.github/
+!.github/workflows/
+!.github/workflows/*.yml

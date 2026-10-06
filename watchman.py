@@ -13,6 +13,8 @@ never lands in this repo's history.
     python3 watchman.py --dry-run      # check and print, never notify or save state
     python3 watchman.py --report       # print the full report even when all is well
     python3 watchman.py --test-notify  # send one real test push, then exit
+    python3 watchman.py --disk-only --beacon  # 10-minute run: disk check, then
+                                              # relay changed jobs to the cloud monitor
 """
 from __future__ import annotations
 
@@ -29,6 +31,8 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+import manifest as mf
+
 HOME = Path.home()
 
 # launchd starts jobs with a near-empty PATH; the CLI probes resolve their own.
@@ -43,6 +47,9 @@ CLI_PROBE_PATH = ":".join(
 )
 ROOT = Path(__file__).resolve().parent
 CONFIG = json.loads((ROOT / "config.json").read_text())
+# What should report and how often: one manifest for the Mac and the cloud
+# monitor (config/expected.json, documented in docs/HEARTBEAT-SCHEMA.md).
+MANIFEST = mf.load_manifest()
 STATE_FILE = ROOT / "data" / "state.json"
 DISK_STATE_FILE = ROOT / "data" / "disk-state.json"
 REPORT_FILE = ROOT / "data" / "last-report.txt"
@@ -53,6 +60,15 @@ HEARTBEAT_ARCHIVE_DIR = Path(
 ).expanduser()
 LAUNCH_AGENTS = HOME / "Library" / "LaunchAgents"
 NOTIFY_CONFIG = ROOT / "config" / "notify.json"
+# Cloud monitor settings (beat URL, Mac token, healthchecks ping URL). chmod
+# 600 and git-ignored, the same pattern as notify.json; the committed template
+# is config/ops.example.json. Missing means the beacon logs one line and sends
+# nothing.
+OPS_CONFIG = ROOT / "config" / "ops.json"
+BEACON_STATE_FILE = ROOT / "data" / "beacon-state.json"
+FLEET_STATUS_OUT = Path(
+    CONFIG.get("fleet_status_out", HOME / "Automation" / "fleet-status.watchman.json")
+).expanduser()
 UID = 501
 
 NOW = datetime.now(timezone.utc)
@@ -137,9 +153,31 @@ def uptime_minutes(pid: str) -> float:
 # ------------------------------------------------------------------ checks
 
 
-def latest_heartbeat_records() -> dict[str, dict]:
-    """Latest full record per job across current and retained ledgers."""
-    latest: dict[str, dict] = {}
+def record_status(d: dict) -> str:
+    """One of start, ok, warn, fail for any record shape in the ledger.
+
+    The ledger mixes {ok: bool}, {status: "ok"} strings, {ok: null, status:
+    "ok"} (om-reporting-base-ingest) and {ok: true, status: "attention"} (the
+    audit's findings). "attention" and "warn" mean the run happened with a
+    degraded optional leg: a digest item, never a page.
+    """
+    ok = d.get("ok")
+    status = d.get("status")
+    if status == "start":
+        return "start"
+    if status in ("attention", "warn") and ok is not False:
+        return "warn"
+    if ok is True:
+        return "ok"
+    if ok is False:
+        return "fail"
+    return "ok" if status == "ok" else "fail"
+
+
+def heartbeat_history(limit: int = 10) -> dict[str, list[dict]]:
+    """The newest `limit` records per job across retained and current ledgers,
+    oldest first. Each is {ts, status, ok, detail, line}."""
+    history: dict[str, list[dict]] = {}
     archives = sorted(HEARTBEAT_ARCHIVE_DIR.glob(f"{HEARTBEATS.stem}-*.jsonl"))
     for ledger in [*archives, HEARTBEATS]:
         if not ledger.exists():
@@ -149,26 +187,59 @@ def latest_heartbeat_records() -> dict[str, dict]:
                 d = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if not isinstance(d, dict):
+                continue
             job = d.get("job")
-            if not job:
+            if not job or not isinstance(job, str):
                 continue
             # format A: {"job","ts","ok"}   format B: {"job","timestamp","status"}
-            ts = parse_ts(d.get("ts") or d.get("timestamp") or "")
+            ts = parse_ts(str(d.get("ts") or d.get("timestamp") or ""))
             if ts is None:
                 continue
-            ok = d["ok"] if "ok" in d else (d.get("status") == "ok")
-            prev = latest.get(job)
-            if prev is None or ts > prev["ts"]:
-                latest[job] = {"ts": ts, "ok": bool(ok), "line": line}
-    return latest
+            status = record_status(d)
+            detail = d.get("detail")
+            history.setdefault(job, []).append({
+                "ts": ts,
+                "status": status,
+                "ok": status in ("ok", "warn"),
+                "detail": detail if isinstance(detail, str) else "",
+                "line": line,
+            })
+    for job, records in history.items():
+        # Rotation carries each job's last line into the fresh ledger, so the
+        # same record can appear twice; keep one copy per (ts, line).
+        unique = {(r["ts"], r["line"]): r for r in records}
+        history[job] = sorted(unique.values(), key=lambda r: r["ts"])[-limit:]
+    return history
+
+
+def latest_heartbeat_records() -> dict[str, dict]:
+    """Latest full record per job across current and retained ledgers."""
+    return {job: records[-1] for job, records in heartbeat_history(limit=1).items()}
+
+
+def fail_streak(records: list[dict]) -> int:
+    """How many of the newest records in a row are failures."""
+    streak = 0
+    for record in reversed(records):
+        if record["status"] != "fail":
+            break
+        streak += 1
+    return streak
 
 
 def read_heartbeats() -> dict[str, dict]:
-    """Latest health per job, normalising both record formats in the ledgers."""
-    return {
-        job: {"ts": record["ts"], "ok": record["ok"]}
-        for job, record in latest_heartbeat_records().items()
-    }
+    """Latest health per job, normalising every record format in the ledgers."""
+    out: dict[str, dict] = {}
+    for job, records in heartbeat_history().items():
+        latest = records[-1]
+        out[job] = {
+            "ts": latest["ts"],
+            "ok": latest["ok"],
+            "status": latest["status"],
+            "streak": fail_streak(records),
+        }
+    return out
 
 
 def rotate_heartbeats() -> Path | None:
@@ -206,46 +277,173 @@ def rotate_heartbeats() -> Path | None:
     return archive
 
 
+def manifest_entry_for(job: str) -> dict | None:
+    return mf.mac_ledger_index(MANIFEST).get(job)
+
+
 def check_silent_jobs(beats: dict[str, dict], issues: list) -> None:
-    """A job that used to report and has now gone quiet."""
-    expected = CONFIG["expected_intervals_hours"]
+    """A job that used to report and has now gone quiet, or keeps failing.
+
+    Limits come from config/expected.json. A job the manifest does not know
+    still gets the default limit, so a new job is watched from its first beat.
+    paused and retired entries never alert (a deliberate stop is not news).
+    """
     for job, beat in sorted(beats.items()):
-        if job in CONFIG["ignore_jobs"]:
+        entry = manifest_entry_for(job)
+        if entry is not None and entry.get("state") != "active":
             continue
-        limit = expected.get(job, CONFIG["default_max_age_hours"])
+        if entry is None and job in CONFIG.get("ignore_jobs", []):
+            continue
+        name = entry["id"] if entry else job
+        limit = (mf.silence_limit_hours(entry) if entry else None) or CONFIG["default_max_age_hours"]
         hrs = age_hours(beat["ts"])
+        status = beat.get("status") or ("ok" if beat["ok"] else "fail")
         if hrs > limit:
             issues.append(
                 (
                     "silent",
-                    f"{job} has not reported in {humanize(hrs)} "
+                    f"{name} has not reported in {humanize(hrs)} "
                     f"(expected at least every {humanize(limit)})",
                 )
             )
-        # These two jobs deliberately use a non-zero heartbeat for a degraded
-        # *optional leg* (the weekly Drive mirror and the audit's findings),
-        # while their LaunchAgent exits successfully. Their launchd exit code
-        # remains the authoritative failure signal; otherwise an old warning
-        # would make every later healthy run look broken.
-        elif (
-            not beat["ok"]
-            and job not in CONFIG.get("heartbeat_failure_ignored_jobs", [])
-        ):
-            issues.append(("failing", f"{job} reported a failure on its last run"))
+            continue
+        timeout = entry.get("start_timeout_minutes") if entry else None
+        if status == "start":
+            if timeout and hrs * 60 > timeout:
+                issues.append(
+                    ("failing", f"{name} started {humanize(hrs)} ago and never reported finishing")
+                )
+            continue
+        # A per-job threshold replaces the old ignore list: the weekly Docs
+        # Scout and the monthly audit alert only after two failed runs in a
+        # row, and a "warn" (degraded optional leg) never alerts here.
+        threshold = int(entry.get("fail_threshold", 1)) if entry else 1
+        streak = beat.get("streak", 0 if status != "fail" else 1)
+        if status == "fail" and streak >= threshold:
+            runs = "its last run" if streak == 1 else f"its last {streak} runs"
+            issues.append(("failing", f"{name} reported a failure on {runs}"))
 
 
 def check_missing_agents(beats: dict[str, dict], issues: list) -> None:
     """A job that reports into the ledger but whose schedule is not loaded."""
     for job in sorted(beats):
-        if job in CONFIG["ignore_jobs"]:
+        entry = manifest_entry_for(job)
+        if entry is None or entry.get("state") != "active":
             continue
-        label = CONFIG["job_to_label"].get(job)
+        label = entry.get("label")
         if not label:
             continue
         if not launchctl_info(label):
             issues.append(
-                ("missing", f"{job} has no loaded schedule — its LaunchAgent ({label}) is gone")
+                ("missing", f"{entry['id']} has no loaded schedule: its LaunchAgent ({label}) is gone")
             )
+
+
+# ------------------------------------------------- fleet evidence (merged in)
+
+
+def log_mtime(path: str) -> datetime | None:
+    try:
+        return datetime.fromtimestamp(os.path.getmtime(path), tz=timezone.utc)
+    except OSError:
+        return None
+
+
+def process_running(label: str) -> bool:
+    """A KeepAlive service is healthy when launchd reports a live PID for it."""
+    pid = launchctl_info(label).get("pid", "")
+    return pid.isdigit() and int(pid) > 0
+
+
+def evaluate_entry(entry: dict, history: dict[str, list[dict]]) -> dict:
+    """fleet-health's per-label status, ported: ok | stale | failing |
+    attention | unloaded | missing-evidence, plus the evidence time."""
+    result = {
+        "label": entry.get("label"),
+        "state": "ok",
+        "last_evidence_time": None,
+        "minutes_since": None,
+    }
+    if entry.get("state") in ("paused", "retired", "planned"):
+        result["state"] = "unloaded"
+        return result
+    evidence = entry.get("evidence")
+    limit_h = mf.silence_limit_hours(entry)
+    if evidence in ("manual", "none", "external"):
+        return result
+    if evidence == "process":
+        result["state"] = "ok" if process_running(entry["label"]) else "stale"
+        return result
+    if evidence == "log_mtime":
+        last = log_mtime(entry["path"])
+        if last is None:
+            result["state"] = "missing-evidence"
+            return result
+        minutes = (NOW - last).total_seconds() / 60.0
+        result.update(last_evidence_time=last.isoformat(), minutes_since=round(minutes, 1))
+        if limit_h is not None and minutes > limit_h * 60:
+            result["state"] = "stale"
+        return result
+    if evidence == "heartbeat":
+        records = history.get(mf.ledger_job(entry))
+        if not records:
+            result["state"] = "missing-evidence"
+            return result
+        latest = records[-1]
+        minutes = (NOW - latest["ts"]).total_seconds() / 60.0
+        result.update(last_evidence_time=latest["ts"].isoformat(), minutes_since=round(minutes, 1))
+        timeout = entry.get("start_timeout_minutes")
+        if latest["status"] == "fail" or (
+            latest["status"] == "start" and timeout and minutes > timeout
+        ):
+            result["state"] = "failing"
+        elif limit_h is not None and minutes > limit_h * 60:
+            result["state"] = "stale"
+        elif latest["status"] == "warn":
+            result["state"] = "attention"
+        return result
+    # An evidence kind this Mac cannot read is never silently healthy.
+    result["state"] = "missing-evidence"
+    return result
+
+
+def evaluate_fleet(history: dict[str, list[dict]]) -> list[dict]:
+    return [evaluate_entry(e, history) for e in mf.fleet_entries(MANIFEST)]
+
+
+def write_fleet_status(results: list[dict], path: Path | None = None) -> None:
+    """The exact shape fleet-health wrote, so daily-brief-collect.sh and the
+    Morning Brief keep working unchanged."""
+    path = path or FLEET_STATUS_OUT
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps({"generated_at": NOW.isoformat(), "jobs": results}, indent=2) + "\n")
+    tmp.replace(path)
+
+
+def check_fleet_evidence(issues: list, history: dict[str, list[dict]]) -> None:
+    """Jobs fleet-health watched that never write heartbeats: a log that
+    stopped changing, or an always-on service with no running process."""
+    for entry in mf.mac_entries(MANIFEST):
+        if entry.get("state") != "active" or entry.get("severity") == "digest":
+            continue
+        evidence = entry.get("evidence")
+        if evidence not in ("log_mtime", "process"):
+            continue
+        result = evaluate_entry(entry, history)
+        if result["state"] == "ok":
+            continue
+        if evidence == "process":
+            issues.append(("stopped", f"{entry['id']} ({entry['label']}) is not running"))
+        elif result["state"] == "missing-evidence":
+            issues.append(("silent", f"{entry['id']}: its log file is missing"))
+        else:
+            limit = mf.silence_limit_hours(entry) or CONFIG["default_max_age_hours"]
+            issues.append((
+                "silent",
+                f"{entry['id']} has not written its log in {humanize(result['minutes_since'] / 60)} "
+                f"(expected at least every {humanize(limit)})",
+            ))
 
 
 def is_always_on(plist: Path) -> bool:
@@ -462,7 +660,9 @@ def check_at_risk_work(issues: list) -> None:
     for repo in sorted(p for p in projects.iterdir() if (p / ".git").is_dir()):
         if repo.name in CONFIG["ignore_repos"]:
             continue
-        if run(["git", "status", "--porcelain"], cwd=repo).strip():
+        # --no-optional-locks: a status check must never take index.lock
+        # next to an agent worktree that is writing the same repository.
+        if run(["git", "--no-optional-locks", "status", "--porcelain"], cwd=repo).strip():
             dirty_repos.append(repo.name)
         ahead = run(["git", "rev-list", "--count", "@{u}..HEAD"], cwd=repo).strip()
         if ahead.isdigit() and int(ahead) > 0:
@@ -638,6 +838,7 @@ HEADINGS = {
     "crashloop": "Failing in a loop",
     "silent": "Gone quiet",
     "missing": "Schedule missing",
+    "stopped": "Not running",
     "failing": "Reported a failure",
     "exit": "Exited with an error",
     "signin": "Signed out",
@@ -748,6 +949,202 @@ def write_heartbeat(ok: bool, detail: str, job: str = "watchman") -> None:
         pass
 
 
+# ----------------------------------------------------------------- beacon
+
+
+def utc_rfc3339(dt: datetime) -> str:
+    """A ledger time as RFC 3339 UTC. Naive ledger times were already read as
+    this Mac's local zone by parse_ts, which is only correct on this Mac:
+    that is why the conversion happens here and not in the cloud."""
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def clean_detail(text: str) -> str:
+    """Plain text, one line, at most 140 characters."""
+    return " ".join("".join(ch if ch.isprintable() else " " for ch in text).split())[:140]
+
+
+def load_ops_config() -> dict:
+    """config/ops.json, or {} when missing, malformed or wrong-shaped."""
+    try:
+        data = json.loads(OPS_CONFIG.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    if data.get("enabled") is False:
+        return {}
+    if not isinstance(data.get("beat_url"), str) or not isinstance(data.get("token"), str):
+        return {}
+    if not data["beat_url"].startswith("https://") or not data["token"]:
+        return {}
+    if data["token"].startswith("PASTE-"):
+        return {}  # the template copied but not filled in
+    return data
+
+
+def load_beacon_state() -> dict:
+    try:
+        data = json.loads(BEACON_STATE_FILE.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def build_beacon_batch(
+    history: dict[str, list[dict]],
+    sent: dict,
+    log_times: dict[str, datetime | None],
+    services_down: list[str],
+    now: datetime = None,
+) -> tuple[list[dict], dict]:
+    """The beats to send now and the per-entry marks to save once they land.
+
+    Only entries whose newest evidence changed since the last accepted post
+    are sent, plus mac-services and mac-alive every time. Only active Mac
+    entries are relayed, under their manifest job name (neutral ids such as
+    work-ingest, never the ledger name), and detail only where the manifest
+    says allow. Nothing else from the ledger leaves the Mac.
+    """
+    now = now or datetime.now(timezone.utc)
+    beats: list[dict] = []
+    marks: dict = {}
+    by_id = {e["id"]: e for e in mf.mac_entries(MANIFEST)}
+    for entry in mf.mac_entries(MANIFEST):
+        if entry.get("state") != "active" or entry["id"] in ("mac-alive", "mac-services"):
+            continue
+        evidence = entry.get("evidence")
+        detail = ""
+        if evidence == "heartbeat":
+            records = history.get(mf.ledger_job(entry))
+            if not records:
+                continue
+            latest = records[-1]
+            ts, status, detail = latest["ts"], latest["status"], latest.get("detail", "")
+        elif evidence == "log_mtime":
+            ts = log_times.get(entry["id"])
+            if ts is None:
+                continue
+            status = "ok"
+        else:
+            continue
+        stamp = utc_rfc3339(ts)
+        if (ts - now).total_seconds() > 600:
+            continue  # a clock-skewed line; the cloud would reject it anyway
+        mark = [stamp, status]
+        if sent.get(entry["id"]) == mark:
+            continue
+        beat = {"v": 1, "job": mf.beat_job(entry), "host": "mac", "status": status,
+                "ts": stamp, "source": "ledger"}
+        if entry.get("detail") == "allow" and detail:
+            beat["detail"] = clean_detail(detail)
+        beats.append(beat)
+        marks[entry["id"]] = mark
+
+    stamp = utc_rfc3339(now)
+    services = {"v": 1, "job": "mac-services", "host": "mac",
+                "status": "fail" if services_down else "ok", "ts": stamp, "source": "beacon"}
+    if services_down and by_id.get("mac-services", {}).get("detail") == "allow":
+        services["detail"] = clean_detail("not running: " + ", ".join(sorted(services_down)))
+    beats.append(services)
+    beats.append({"v": 1, "job": "mac-alive", "host": "mac", "status": "ok", "ts": stamp,
+                  "source": "beacon"})
+    return beats, marks
+
+
+def curl_with_config(lines: list[str], data_file: Path | None = None, timeout: int = 25) -> str:
+    """Run curl with its options on stdin, so the token and ping URL never
+    appear in the process list. Returns the HTTP status code, or ''.
+
+    curl, not urllib: this Mac's python.org build has no CA bundle wired up.
+    """
+    config = "\n".join(lines) + "\n"
+    cmd = ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", str(timeout),
+           "--config", "-"]
+    if data_file is not None:
+        cmd += ["--data-binary", f"@{data_file}"]
+    try:
+        p = subprocess.run(cmd, input=config, capture_output=True, text=True, timeout=timeout + 5)
+        return p.stdout.strip()
+    except (subprocess.SubprocessError, OSError):
+        return ""
+
+
+def _curl_quote(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def post_beats(ops: dict, beats: list[dict]) -> str:
+    payload = BEACON_STATE_FILE.parent / "beacon-payload.json"
+    payload.parent.mkdir(parents=True, exist_ok=True)
+    payload.write_text(json.dumps({"beats": beats}))
+    try:
+        return curl_with_config(
+            [
+                f"url = {_curl_quote(ops['beat_url'])}",
+                'request = "POST"',
+                'header = "Content-Type: application/json"',
+                f"header = {_curl_quote('X-Ops-Token: ' + ops['token'])}",
+            ],
+            data_file=payload,
+        )
+    finally:
+        try:
+            payload.unlink()
+        except OSError:
+            pass
+
+
+def ping_healthchecks(ops: dict) -> str:
+    url = ops.get("hc_ping_url")
+    if not isinstance(url, str) or not url.startswith("https://"):
+        return ""
+    return curl_with_config([f"url = {_curl_quote(url)}", "retry = 2"], timeout=10)
+
+
+def run_beacon(dry_run: bool) -> int:
+    """--beacon: relay changed Mac jobs plus mac-alive to the cloud monitor.
+
+    A no-op (one log line) until config/ops.json exists. Never raises: the
+    disk check that shares this run must keep working whatever happens here.
+    """
+    try:
+        ops = load_ops_config()
+        if not ops and not dry_run:
+            print("beacon: config/ops.json missing or incomplete; nothing sent")
+            return 0
+        history = heartbeat_history(limit=1)
+        log_times = {
+            e["id"]: log_mtime(e["path"])
+            for e in mf.mac_entries(MANIFEST, "log_mtime") if e.get("state") == "active"
+        }
+        services_down = [
+            e["id"] for e in mf.mac_entries(MANIFEST, "process")
+            if e.get("state") == "active" and not process_running(e["label"])
+        ]
+        sent = load_beacon_state()
+        beats, marks = build_beacon_batch(history, sent.get("sent", {}), log_times, services_down)
+        if dry_run:
+            print(f"beacon (dry run): would send {len(beats)} beat(s)")
+            for b in beats:
+                print(f"  {b['job']} {b['status']} {b['ts']}")
+            return 0
+        code = post_beats(ops, beats)
+        if code.startswith("2"):
+            sent.setdefault("sent", {}).update(marks)
+            sent["last_post"] = utc_rfc3339(datetime.now(timezone.utc))
+            BEACON_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            BEACON_STATE_FILE.write_text(json.dumps(sent, indent=2, sort_keys=True))
+            result = f"sent {len(beats)} beat(s), HTTP {code}"
+        else:
+            result = f"post failed (HTTP {code or 'none'}); {len(beats)} beat(s) kept for the next run"
+        hc = ping_healthchecks(ops)
+        print(f"beacon: {result}" + (f"; healthchecks HTTP {hc}" if hc else ""))
+    except Exception as exc:  # noqa: BLE001 - the disk check must survive anything here
+        print(f"beacon: error {type(exc).__name__}: {exc}")
+    return 0
+
+
 # -------------------------------------------------------------------- main
 
 
@@ -763,10 +1160,20 @@ def main() -> int:
         "--disk-only", action="store_true",
         help="run only the disk-space check, on its own 10-minute schedule",
     )
+    ap.add_argument(
+        "--beacon", action="store_true",
+        help="relay changed jobs and mac-alive to the cloud monitor (config/ops.json)",
+    )
     args = ap.parse_args()
 
     if args.disk_only:
-        return run_disk_only(args.dry_run)
+        code = run_disk_only(args.dry_run)
+        if args.beacon:
+            run_beacon(args.dry_run)
+        return code
+
+    if args.beacon:
+        return run_beacon(args.dry_run)
 
     if args.test_notify:
         sent = notify(
@@ -791,11 +1198,13 @@ def main() -> int:
     if not args.dry_run:
         rotate_heartbeats()
     beats = read_heartbeats()
+    history = heartbeat_history()
 
     check_disk_space(issues)
     check_launchd(state, issues, new_state)
     check_silent_jobs(beats, issues)
     check_missing_agents(beats, issues)
+    check_fleet_evidence(issues, history)
     check_services(issues)
     check_cli_signins(issues)
     check_mirrored_files(issues)
@@ -816,6 +1225,10 @@ def main() -> int:
 
     REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
     REPORT_FILE.write_text(f"Watchman — {stamp}\n\n{report}\n")
+    try:
+        write_fleet_status(evaluate_fleet(history))
+    except OSError as exc:
+        print(f"watchman: could not write {FLEET_STATUS_OUT}: {exc}", file=sys.stderr)
 
     delivery = ""
     if issues:

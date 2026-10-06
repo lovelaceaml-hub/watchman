@@ -59,3 +59,25 @@ channel to your phone. Nothing was joining them together. That is all this is.
 
 Nothing. It uses no AI credits and installs nothing new. Since 2026-08-16 it sends through its
 own notification config (`config/notify.json`, chmod 600, gitignored) instead of The Room's.
+
+## Cloud monitor (added 2026-10-06)
+
+Watchman now has a cloud half, so a sleeping or broken Mac, a failed cloud job,
+or a site that is down still reaches your phone.
+
+- **One list of what should report:** `config/expected.json` (format in
+  [docs/HEARTBEAT-SCHEMA.md](docs/HEARTBEAT-SCHEMA.md)). It replaced the
+  interval and ignore lists in `config.json`. The weekly Docs Scout and the
+  monthly audit now alert after two failed runs in a row instead of never.
+- **The beacon:** every 10 minutes `watchman.py --disk-only --beacon` sends the
+  jobs that changed, plus "the Mac is alive", to the cloud monitor. It needs
+  `config/ops.json` (chmod 600, never in Git; template `config/ops.example.json`)
+  and does nothing but log one line until that file exists.
+- **The cloud monitor:** schema `ops` and Edge Functions `beat`, `monitor`,
+  `notify`, `status` in the existing free Supabase project (code in `supabase/`).
+  It checks the schedule, the live church sites and failed GitHub workflows every
+  10 minutes, uses the same phone channel, and sends a short digest on Sunday
+  evenings. healthchecks.io watches the monitor itself.
+- **fleet-health merged in:** Watchman now also checks log files and always-on
+  services the way fleet-health did and writes `fleet-status.json` in the same
+  shape (during the 7-day side-by-side it writes `fleet-status.watchman.json`).

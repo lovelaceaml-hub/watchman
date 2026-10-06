@@ -4,56 +4,7 @@
   "disk_warn_gb": 20,
   "disk_urgent_gb": 10,
   "default_max_age_hours": 30,
-  "expected_intervals_hours": {
-    "song-ingest": 1,
-    "church-announcements": 1,
-    "zoom-reports": 30,
-    "watchman": 30,
-    "watchman-disk": 1,
-    "file-organizer-scan": 200,
-    "church-announcements-summary": 200,
-    "ai-system-audit": 840,
-    "ai-system-audit-harness": 840,
-    "projects-map": 30,
-    "church-data-backup": 30,
-    "mac-data-backup": 30,
-    "docs-scout-daily": 30,
-    "docs-scout-weekly": 200,
-    "om-reporting-base-ingest": 200,
-    "browser-shield-refresh-archive": 200,
-    "browser-shield-refresh-watv-truth": 200,
-    "wmc-filepull": 360
-  },
-  "job_to_label": {
-    "song-ingest": "com.anthony.song-ingest",
-    "church-announcements": "com.anthony.church-announcements",
-    "church-announcements-summary": "com.anthony.church-announcements-summary",
-    "zoom-reports": "com.anthony.zoom-reports",
-    "file-organizer-scan": "com.anthony.file-organizer-scan",
-    "ai-system-audit": "com.anthony.ai-system-audit",
-    "watchman": "com.anthony.watchman",
-    "watchman-disk": "com.anthony.watchman-disk",
-    "projects-map": "com.anthony.projects-map",
-    "church-data-backup": "com.anthony.church-data-backup",
-    "mac-data-backup": "com.anthony.mac-data-backup",
-    "docs-scout-daily": "com.anthony.docs-scout-daily",
-    "docs-scout-weekly": "com.anthony.docs-scout-weekly",
-    "om-reporting-base-ingest": "com.anthony.om-reporting-ingest"
-  },
-  "_ignore_jobs_comment": "ignore_jobs holds heartbeat job names (not launchd labels): rotation carries each job's last line forward forever, so a job that stopped on purpose alarms until it is listed here. academy-quiz-sync: paused, see _paused_jobs_comment (this entry used to hold the label com.lvzion.academy-quiz-sync, which matched no job). organize-downloads: retired 2026-09-22, plist in ~/Automation/_disabled. family-budget-backup: Family Budget retired, plist moved to the Trash 2026-09-30. coordinator-note and browser-shield-ahnsahnghong-com-emergency-archive: one-off 2026-09-22 lines (a plan note and Browser Shield test-suite output), not jobs.",
-  "ignore_jobs": [
-    "com.anthony.plaud-transcribe",
-    "academy-quiz-sync",
-    "organize-downloads",
-    "family-budget-backup",
-    "coordinator-note",
-    "browser-shield-ahnsahnghong-com-emergency-archive"
-  ],
-  "heartbeat_failure_ignored_jobs": [
-    "docs-scout-weekly",
-    "ai-system-audit",
-    "academy-quiz-sync"
-  ],
+  "_manifest_comment": "Which jobs should report, how often, and how many failures in a row page: config/expected.json (one manifest for this Mac and the cloud monitor, see docs/HEARTBEAT-SCHEMA.md). It replaced expected_intervals_hours, job_to_label, ignore_jobs and heartbeat_failure_ignored_jobs on 2026-10-06: deliberate stops are state paused or retired there, and the weekly Docs Scout and monthly audit use fail_threshold 2 instead of being ignored. A job the manifest does not list still gets default_max_age_hours.",
   "heartbeat_log_max_bytes": 1000000,
   "heartbeat_log_archives": 5,
   "heartbeat_archive_dir": "/Users/anthony/.claude/backups/watchman-heartbeats",
@@ -146,5 +97,7 @@
       "copy": "~/Projects/NEW OPTIMUMEDICINE/Reports Project/scripts/from-personal-plaud/export_optimumedicine_notes.py",
       "refresh": "cp the source over the copy, then commit the work repo"
     }
-  ]
+  ],
+  "_fleet_status_comment": "Watchman writes fleet-status.json in fleet-health's exact shape on every full run. During the 7-day side-by-side it writes the .watchman.json copy so the two can be diffed; at cutover this becomes /Users/anthony/Automation/fleet-status.json and fleet-health is retired.",
+  "fleet_status_out": "/Users/anthony/Automation/fleet-status.watchman.json"
 }

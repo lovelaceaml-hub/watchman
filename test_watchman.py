@@ -880,5 +880,625 @@ class TestDiskOnlyMode(unittest.TestCase):
         self.assertFalse(w.HEARTBEATS.exists())
 
 
+
+# ------------------------------------------------- manifest (config/expected.json)
+
+import copy
+import os
+import subprocess
+import sys
+import time
+
+import manifest as mf
+
+try:
+    import jsonschema  # not on the Mac; used when present (CI, cloud)
+except ImportError:  # pragma: no cover
+    jsonschema = None
+
+# The 39 labels fleet-health's fleet-manifest.json covered on 2026-10-06.
+# fleet-status.json written by Watchman must list exactly these.
+FLEET_HEALTH_LABELS = {
+    "com.anthony.song-ingest", "com.anthony.church-announcements",
+    "com.anthony.church-announcements-summary", "com.anthony.ai-system-audit",
+    "com.anthony.projects-map", "com.anthony.watchman", "com.anthony.file-organizer-scan",
+    "com.anthony.docs-scout-daily", "com.anthony.docs-scout-weekly", "com.anthony.zoom-reports",
+    "com.anthony.church-data-backup", "com.anthony.mac-data-backup",
+    "com.anthony.om-reporting-ingest", "com.anthony.ai-usage-claude-refresh",
+    "com.anthony.ai-usage-collector", "com.anthony.claudechatarchive",
+    "com.anthony.waple-to-music", "com.anthony.browser-shield.refresh-archive",
+    "com.anthony.browser-shield.refresh-watv-truth",
+    "com.anthony.browser-shield.watv-emergency-archive", "com.anthony.browser-shield.helper",
+    "com.anthony.personal-flow", "com.anthony.personal-plaud", "com.anthony.preaching-companion",
+    "com.anthony.video-transcriber", "com.anthony.ai-usage-app", "com.anthony.the-room",
+    "com.anthony.claude-remote-control", "com.lvzion.academy-quiz-sync", "com.wmcacademy.filepull",
+    "com.anthony.fleet-health", "com.anthony.mymemo-online-mission", "com.anthony.mymemo-helper",
+    "com.anthony.watchman-disk", "com.anthony.om-rcm-deposits", "com.anthony.om-rcm-insights",
+    "com.anthony.household-budget-dashboard", "com.anthony.link-router",
+    "com.anthony.menu-launchers",
+}
+
+
+def _entry(manifest, entry_id):
+    return next(e for e in manifest["jobs"] if e["id"] == entry_id)
+
+
+class TestManifestSchema(unittest.TestCase):
+    """The whole-manifest schema test (ported from fleet-health) and more."""
+
+    def setUp(self):
+        self.manifest = mf.load_manifest()
+        self.schema = json.loads(mf.SCHEMA_FILE.read_text())
+
+    def test_the_real_manifest_is_valid(self):
+        self.assertEqual(mf.validate(self.manifest, self.schema), [])
+
+    def test_the_real_manifest_passes_a_full_json_schema_validator(self):
+        if jsonschema is None:
+            self.skipTest("jsonschema not installed")
+        jsonschema.Draft202012Validator(self.schema).validate(self.manifest)
+
+    def test_fleet_status_covers_exactly_the_fleet_health_labels(self):
+        labels = [e["label"] for e in mf.fleet_entries(self.manifest)]
+        self.assertEqual(len(labels), len(set(labels)))
+        self.assertEqual(set(labels), FLEET_HEALTH_LABELS)
+
+    def test_the_three_implicit_jobs_now_have_explicit_limits(self):
+        for job, hours in (
+            ("browser-shield-watv-emergency-archive", 30),
+            ("mymemo-helper", 6),
+            ("mymemo-online-mission", 30),
+        ):
+            entry = mf.mac_ledger_index(self.manifest)[job]
+            self.assertEqual(mf.silence_limit_hours(entry), hours, job)
+        self.assertEqual(_entry(self.manifest, "mymemo-online-mission")["start_timeout_minutes"], 120)
+
+    def test_ignore_lists_are_gone_from_config(self):
+        for key in ("expected_intervals_hours", "job_to_label", "ignore_jobs",
+                    "heartbeat_failure_ignored_jobs"):
+            self.assertNotIn(key, w.CONFIG)
+
+    def test_every_ledger_job_seen_on_2026_10_05_is_known(self):
+        ledger_jobs = {
+            "academy-quiz-sync", "ai-system-audit", "ai-system-audit-harness",
+            "browser-shield-ahnsahnghong-com-emergency-archive", "browser-shield-refresh-archive",
+            "browser-shield-refresh-watv-truth", "browser-shield-watv-emergency-archive",
+            "church-announcements", "church-announcements-summary", "church-data-backup",
+            "com.anthony.plaud-transcribe", "coordinator-note", "docs-scout-daily",
+            "docs-scout-weekly", "family-budget-backup", "file-organizer-scan", "mac-data-backup",
+            "mymemo-helper", "mymemo-online-mission", "om-reporting-base-ingest",
+            "organize-downloads", "projects-map", "song-ingest", "watchman", "watchman-disk",
+            "wmc-filepull", "zoom-reports",
+        }
+        self.assertEqual(ledger_jobs - set(mf.mac_ledger_index(self.manifest)), set())
+
+    def test_work_jobs_use_neutral_ids_and_drop_detail(self):
+        for entry_id in ("work-ingest", "work-filepull", "work-deposits", "work-insights",
+                         "mac-data-backup"):
+            entry = _entry(self.manifest, entry_id)
+            self.assertEqual(entry["detail"], "drop", entry_id)
+            self.assertNotIn("om-", mf.beat_job(entry))
+
+    def test_planned_cloud_jobs_are_listed(self):
+        ids = {e["id"]: e for e in self.manifest["jobs"]}
+        for entry_id in ("signal-hub", "signal-song-ingest", "signal-announcements",
+                         "church-cloud-backup", "church-backup-rehearsal", "browser-shield-archive",
+                         "mymemo-online-mission-cloud", "docs-scout-daily-gha",
+                         "docs-scout-weekly-gha", "morning-brief", "weekly-report", "zoom-pull",
+                         "wm-groupme-post", "wm-schedule-sync", "worship-duty-reminders",
+                         "preaching-lv-zion-backup"):
+            self.assertIn(entry_id, ids)
+            self.assertEqual(ids[entry_id]["state"], "planned", entry_id)
+            self.assertNotEqual(ids[entry_id]["host"], "mac", entry_id)
+
+    def test_same_job_name_on_two_hosts_is_allowed_but_not_on_one(self):
+        bad = copy.deepcopy(self.manifest)
+        bad["jobs"].append(dict(_entry(bad, "song-ingest"), id="song-ingest-copy"))
+        self.assertTrue(any("also used by" in e for e in mf.semantic_errors(bad)))
+        self.assertEqual(mf.semantic_errors(self.manifest), [])
+
+    def test_schema_rejects_broken_entries(self):
+        base = {"id": "x-job", "host": "mac", "evidence": "heartbeat", "state": "active",
+                "severity": "default", "max_silence_hours": 30}
+        good = {"version": 1, "jobs": [base]}
+        self.assertEqual(mf.schema_errors(good, self.schema), [])
+        broken = [
+            dict(base, host="laptop"),
+            dict(base, evidence="log_mtime"),                 # needs path
+            {k: v for k, v in base.items() if k != "max_silence_hours"},  # no limit
+            dict(base, id="Bad_Id"),
+            dict(base, evidence="uptime", url="http://insecure.example"),
+            dict(base, host="gha", ledger_job="x"),           # ledger_job is Mac-only
+            dict(base, surprise=True),
+        ]
+        for entry in broken:
+            self.assertNotEqual(mf.schema_errors({"version": 1, "jobs": [entry]}, self.schema), [],
+                                entry)
+
+    def test_heartbeat_schema_accepts_good_and_rejects_naive_times(self):
+        schema = json.loads(mf.HEARTBEAT_SCHEMA_FILE.read_text())
+        good = {"v": 1, "job": "church-data-backup", "host": "mac", "status": "ok",
+                "ts": "2026-10-05T10:34:39Z", "duration_s": 412, "detail": "6/6 sets green"}
+        self.assertEqual(mf.schema_errors(good, schema), [])
+        self.assertEqual(mf.schema_errors({"beats": [good, dict(good, status="start")]}, schema), [])
+        for bad in (dict(good, ts="2026-10-05 10:34:39"), dict(good, status="scan"),
+                    dict(good, host="laptop"), dict(good, detail="x" * 141)):
+            self.assertNotEqual(mf.schema_errors(bad, schema), [], bad)
+        if jsonschema is not None:
+            jsonschema.Draft202012Validator(schema).validate(good)
+
+
+class TestRecordStatus(unittest.TestCase):
+    def test_every_shape_in_the_ledger(self):
+        cases = [
+            ({"ok": True}, "ok"),
+            ({"ok": False}, "fail"),
+            ({"status": "ok"}, "ok"),
+            ({"ok": None, "status": "ok"}, "ok"),       # om-reporting-base-ingest
+            ({"ok": True, "status": "attention"}, "warn"),  # the audit's findings
+            ({"status": "attention"}, "warn"),
+            ({"ok": False, "status": "attention"}, "fail"),
+            ({"status": "start"}, "start"),
+            ({"status": "scan"}, "fail"),
+        ]
+        for record, want in cases:
+            self.assertEqual(w.record_status(record), want, record)
+
+
+class _LedgerCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.saved = (w.HEARTBEATS, w.HEARTBEAT_ARCHIVE_DIR, w.NOW)
+        w.HEARTBEATS = self.tmp / "heartbeats.jsonl"
+        w.HEARTBEAT_ARCHIVE_DIR = self.tmp / "archives"
+
+    def tearDown(self):
+        w.HEARTBEATS, w.HEARTBEAT_ARCHIVE_DIR, w.NOW = self.saved
+
+    def ledger(self, *records):
+        w.HEARTBEATS.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+
+    @staticmethod
+    def iso(hours):
+        return (w.NOW - timedelta(hours=hours)).isoformat()
+
+
+class TestFailThreshold(_LedgerCase):
+    """The ignore list became a per-job threshold (M6)."""
+
+    def issues(self):
+        out = []
+        w.check_silent_jobs(w.read_heartbeats(), out)
+        return out
+
+    def test_one_failed_weekly_docs_scout_does_not_alert(self):
+        self.ledger({"job": "docs-scout-weekly", "ts": self.iso(30), "ok": True},
+                    {"job": "docs-scout-weekly", "ts": self.iso(2), "ok": False})
+        self.assertEqual(self.issues(), [])
+
+    def test_two_failed_weekly_docs_scout_runs_in_a_row_alert(self):
+        """The real Sept 27 and Oct 4 failures were ignored before this change."""
+        self.ledger({"job": "docs-scout-weekly", "ts": self.iso(170), "ok": False},
+                    {"job": "docs-scout-weekly", "ts": self.iso(2), "ok": False})
+        issues = self.issues()
+        self.assertEqual(issues[0][0], "failing")
+        self.assertIn("last 2 runs", issues[0][1])
+
+    def test_daily_job_alerts_on_its_first_failure(self):
+        self.ledger({"job": "church-data-backup", "ts": self.iso(2), "ok": False})
+        self.assertEqual(self.issues()[0][0], "failing")
+
+    def test_audit_attention_is_a_warn_and_never_alerts(self):
+        self.ledger({"job": "ai-system-audit", "timestamp": self.iso(2), "status": "attention",
+                     "ok": True})
+        self.assertEqual(self.issues(), [])
+
+    def test_null_ok_with_status_ok_is_healthy(self):
+        self.ledger({"job": "om-reporting-base-ingest", "ts": self.iso(2), "ok": None,
+                     "status": "ok"})
+        self.assertEqual(self.issues(), [])
+
+    def test_issue_uses_the_neutral_id(self):
+        self.ledger({"job": "om-reporting-base-ingest", "ts": self.iso(300), "ok": True})
+        issues = self.issues()
+        self.assertIn("work-ingest", issues[0][1])
+        self.assertNotIn("om-reporting", issues[0][1])
+
+    def test_start_without_finish_alerts_after_the_timeout(self):
+        self.ledger({"job": "mymemo-online-mission", "ts": self.iso(3), "status": "start"})
+        issues = self.issues()
+        self.assertEqual(issues[0][0], "failing")
+        self.assertIn("never reported finishing", issues[0][1])
+
+    def test_start_within_the_timeout_is_quiet(self):
+        self.ledger({"job": "mymemo-online-mission", "ts": self.iso(0.5), "status": "start"})
+        self.assertEqual(self.issues(), [])
+
+    def test_retired_and_paused_jobs_never_alert(self):
+        self.ledger({"job": "organize-downloads", "ts": self.iso(400), "ok": True},
+                    {"job": "academy-quiz-sync", "ts": self.iso(900), "ok": False},
+                    {"job": "coordinator-note", "ts": self.iso(400), "ok": True})
+        self.assertEqual(self.issues(), [])
+
+    def test_mymemo_helper_goes_quiet_after_six_hours_not_thirty(self):
+        self.ledger({"job": "mymemo-helper", "ts": self.iso(7), "ok": True})
+        self.assertEqual(self.issues()[0][0], "silent")
+
+    def test_rotation_duplicates_count_once_in_a_streak(self):
+        line = {"job": "docs-scout-weekly", "ts": self.iso(2), "ok": False}
+        w.HEARTBEAT_ARCHIVE_DIR.mkdir()
+        (w.HEARTBEAT_ARCHIVE_DIR / "heartbeats-20261001-000000.jsonl").write_text(
+            json.dumps(line) + "\n")
+        self.ledger(line)
+        self.assertEqual(w.read_heartbeats()["docs-scout-weekly"]["streak"], 1)
+
+
+class TestFleetEvaluation(_LedgerCase):
+    """fleet-health's behaviour, ported (test-fleet-health.sh groups 1 to 3)."""
+
+    def entry(self, **kw):
+        base = {"id": "fixture", "host": "mac", "label": "com.fixture.job", "evidence": "heartbeat",
+                "state": "active", "severity": "default", "max_silence_hours": 1}
+        base.update(kw)
+        return base
+
+    def evaluate(self, entry):
+        return w.evaluate_entry(entry, w.heartbeat_history())
+
+    def test_zoneless_heartbeat_is_read_as_local_time(self):
+        os.environ["TZ"] = "America/Los_Angeles"
+        time.tzset()
+        try:
+            local = (w.NOW.astimezone() - timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S")
+            self.ledger({"job": "fixture", "ts": local, "ok": True})
+            result = self.evaluate(self.entry())
+            self.assertEqual(result["state"], "ok")
+            self.assertAlmostEqual(result["minutes_since"], 30, delta=1)
+        finally:
+            os.environ.pop("TZ", None)
+            time.tzset()
+
+    def test_failing_beats_stale(self):
+        self.ledger({"job": "fixture", "ts": self.iso(5), "ok": False})
+        self.assertEqual(self.evaluate(self.entry())["state"], "failing")
+
+    def test_stale_when_old_and_ok(self):
+        self.ledger({"job": "fixture", "ts": self.iso(5), "ok": True})
+        self.assertEqual(self.evaluate(self.entry())["state"], "stale")
+
+    def test_attention_without_ping(self):
+        self.ledger({"job": "fixture", "ts": self.iso(0.2), "ok": True, "status": "attention"})
+        self.assertEqual(self.evaluate(self.entry())["state"], "attention")
+        issues = []
+        w.check_silent_jobs(w.read_heartbeats(), issues)
+        self.assertEqual([i for i in issues if "fixture" in i[1]], [])
+
+    def test_missing_heartbeat_is_missing_evidence(self):
+        self.ledger({"job": "other", "ts": self.iso(0.2), "ok": True})
+        self.assertEqual(self.evaluate(self.entry())["state"], "missing-evidence")
+
+    def test_paused_entry_is_unloaded(self):
+        self.assertEqual(self.evaluate(self.entry(state="paused"))["state"], "unloaded")
+
+    def test_manual_entry_is_ok_and_never_flagged(self):
+        self.assertEqual(self.evaluate(self.entry(evidence="manual"))["state"], "ok")
+
+    def test_log_mtime_fresh_stale_and_missing(self):
+        log = self.tmp / "job.log"
+        log.write_text("x")
+        entry = self.entry(evidence="log_mtime", path=str(log), max_silence_hours=1.5)
+        self.assertEqual(self.evaluate(entry)["state"], "ok")
+        old = (w.NOW - timedelta(hours=3)).timestamp()
+        os.utime(log, (old, old))
+        result = self.evaluate(entry)
+        self.assertEqual(result["state"], "stale")
+        self.assertAlmostEqual(result["minutes_since"], 180, delta=1)
+        entry["path"] = str(self.tmp / "missing.log")
+        self.assertEqual(self.evaluate(entry)["state"], "missing-evidence")
+
+    def test_process_running_and_not(self):
+        original = w.launchctl_info
+        try:
+            w.launchctl_info = lambda label: {"loaded": True, "pid": "4242"}
+            self.assertEqual(self.evaluate(self.entry(evidence="process"))["state"], "ok")
+            w.launchctl_info = lambda label: {"loaded": True}
+            self.assertEqual(self.evaluate(self.entry(evidence="process"))["state"], "stale")
+            w.launchctl_info = lambda label: {}
+            self.assertEqual(self.evaluate(self.entry(evidence="process"))["state"], "stale")
+        finally:
+            w.launchctl_info = original
+
+    def test_status_file_has_fleet_health_shape(self):
+        self.ledger({"job": "song-ingest", "ts": self.iso(0.1), "ok": True})
+        original = w.launchctl_info
+        w.launchctl_info = lambda label: {}
+        try:
+            results = w.evaluate_fleet(w.heartbeat_history())
+        finally:
+            w.launchctl_info = original
+        out = self.tmp / "fleet-status.json"
+        w.write_fleet_status(results, out)
+        doc = json.loads(out.read_text())
+        self.assertEqual(set(doc), {"generated_at", "jobs"})
+        self.assertEqual(len(doc["jobs"]), 39)
+        allowed = {"ok", "stale", "failing", "attention", "unloaded", "missing-evidence"}
+        for job in doc["jobs"]:
+            self.assertEqual(set(job), {"label", "state", "last_evidence_time", "minutes_since"})
+            self.assertIn(job["state"], allowed)
+        song = next(j for j in doc["jobs"] if j["label"] == "com.anthony.song-ingest")
+        self.assertEqual(song["state"], "ok")
+        room = next(j for j in doc["jobs"] if j["label"] == "com.anthony.the-room")
+        self.assertEqual(room["state"], "unloaded")
+
+
+class TestFleetEvidenceIssues(_LedgerCase):
+    def test_a_stopped_service_and_a_stale_work_log_are_reported_digest_logs_are_not(self):
+        original_info, original_mtime = w.launchctl_info, w.log_mtime
+        w.launchctl_info = lambda label: {"loaded": True} if label == "com.anthony.personal-flow" \
+            else {"loaded": True, "pid": "1"}
+        w.log_mtime = lambda path: w.NOW - timedelta(hours=100)
+        try:
+            issues = []
+            w.check_fleet_evidence(issues, {})
+        finally:
+            w.launchctl_info, w.log_mtime = original_info, original_mtime
+        text = "\n".join(m for _, m in issues)
+        self.assertIn("personal-flow", text)
+        self.assertIn(("stopped", "personal-flow (com.anthony.personal-flow) is not running"), issues)
+        self.assertIn("work-deposits", text)
+        self.assertNotIn("waple-to-music", text)  # digest severity: listed, never paged
+        self.assertNotIn("om-rcm", text)
+
+
+class TestBeaconBatch(_LedgerCase):
+    NOW = datetime(2026, 10, 6, 7, 0, 0, tzinfo=timezone.utc)
+
+    def batch(self, sent=None, log_times=None, down=None):
+        return w.build_beacon_batch(w.heartbeat_history(limit=1), sent or {}, log_times or {},
+                                    down or [], now=self.NOW)
+
+    def test_naive_local_ledger_time_is_sent_as_utc(self):
+        os.environ["TZ"] = "America/Los_Angeles"
+        time.tzset()
+        try:
+            self.ledger({"job": "song-ingest", "ts": "2026-10-05 23:35:37", "ok": True})
+            beats, _ = self.batch()
+        finally:
+            os.environ.pop("TZ", None)
+            time.tzset()
+        song = next(b for b in beats if b["job"] == "song-ingest")
+        self.assertEqual(song["ts"], "2026-10-06T06:35:37Z")  # PDT is UTC-7
+        self.assertEqual(song["source"], "ledger")
+
+    def test_mac_alive_and_mac_services_are_always_sent(self):
+        self.ledger({"job": "song-ingest", "ts": "2026-10-06T06:55:00Z", "ok": True})
+        beats, marks = self.batch()
+        jobs = [b["job"] for b in beats]
+        self.assertEqual(jobs[-2:], ["mac-services", "mac-alive"])
+        alive = beats[-1]
+        self.assertEqual(alive, {"v": 1, "job": "mac-alive", "host": "mac", "status": "ok",
+                                 "ts": "2026-10-06T07:00:00Z", "source": "beacon"})
+        beats2, _ = self.batch(sent=marks)
+        self.assertEqual([b["job"] for b in beats2], ["mac-services", "mac-alive"])
+
+    def test_only_changed_jobs_are_resent(self):
+        self.ledger({"job": "song-ingest", "ts": "2026-10-06T06:55:00Z", "ok": True},
+                    {"job": "watchman", "ts": "2026-10-06T06:50:00Z", "ok": True})
+        _, marks = self.batch()
+        with w.HEARTBEATS.open("a") as fh:
+            fh.write(json.dumps({"job": "song-ingest", "ts": "2026-10-06T07:00:00Z", "ok": False}) + "\n")
+        beats, _ = self.batch(sent=marks)
+        relayed = [b for b in beats if b["source"] == "ledger"]
+        self.assertEqual([(b["job"], b["status"]) for b in relayed], [("song-ingest", "fail")])
+
+    def test_work_jobs_go_out_under_neutral_ids_without_detail(self):
+        self.ledger({"job": "om-reporting-base-ingest", "ts": "2026-10-06T06:00:00Z", "ok": None,
+                     "status": "ok", "detail": "secret-ish counts"},
+                    {"job": "wmc-filepull", "ts": "2026-10-06T06:00:00Z", "ok": True,
+                     "detail": "pulled 3"})
+        beats, _ = self.batch()
+        payload = json.dumps(beats)
+        self.assertIn('"work-ingest"', payload)
+        self.assertIn('"work-filepull"', payload)
+        self.assertNotIn("om-reporting", payload)
+        self.assertNotIn("wmc-filepull", payload)
+        self.assertNotIn("detail", payload)
+
+    def test_detail_is_sent_only_where_allowed_and_cleaned(self):
+        self.ledger({"job": "church-data-backup", "ts": "2026-10-06T06:00:00Z", "ok": True,
+                     "detail": "6/6 sets\ngreen " + "x" * 200},
+                    {"job": "mac-data-backup", "ts": "2026-10-06T06:00:00Z", "ok": True,
+                     "detail": "personal stuff"})
+        beats, _ = self.batch()
+        church = next(b for b in beats if b["job"] == "church-data-backup")
+        self.assertTrue(church["detail"].startswith("6/6 sets green"))
+        self.assertLessEqual(len(church["detail"]), 140)
+        mac = next(b for b in beats if b["job"] == "mac-data-backup")
+        self.assertNotIn("detail", mac)
+
+    def test_retired_unknown_and_paused_jobs_are_not_relayed(self):
+        self.ledger({"job": "organize-downloads", "ts": "2026-10-06T06:00:00Z", "ok": True},
+                    {"job": "academy-quiz-sync", "ts": "2026-10-06T06:00:00Z", "ok": False},
+                    {"job": "some-new-thing", "ts": "2026-10-06T06:00:00Z", "ok": True})
+        beats, _ = self.batch()
+        self.assertEqual([b["job"] for b in beats], ["mac-services", "mac-alive"])
+
+    def test_log_mtime_jobs_and_down_services(self):
+        beats, _ = self.batch(log_times={"work-deposits": self.NOW - timedelta(minutes=12)},
+                              down=["personal-flow"])
+        deposits = next(b for b in beats if b["job"] == "work-deposits")
+        self.assertEqual((deposits["status"], deposits["ts"]), ("ok", "2026-10-06T06:48:00Z"))
+        services = next(b for b in beats if b["job"] == "mac-services")
+        self.assertEqual(services["status"], "fail")
+        self.assertIn("personal-flow", services["detail"])
+
+    def test_every_beat_matches_the_heartbeat_schema(self):
+        schema = json.loads(mf.HEARTBEAT_SCHEMA_FILE.read_text())
+        self.ledger(*[{"job": j, "ts": "2026-10-06T06:00:00Z", "ok": True}
+                      for j in mf.mac_ledger_index(mf.load_manifest())])
+        beats, _ = self.batch(log_times={"work-insights": self.NOW})
+        self.assertGreater(len(beats), 20)
+        self.assertEqual(mf.schema_errors({"beats": beats}, schema), [])
+
+
+class TestBeaconRun(_LedgerCase):
+    def setUp(self):
+        super().setUp()
+        self.saved_beacon = (w.OPS_CONFIG, w.BEACON_STATE_FILE, w.subprocess.run,
+                             w.launchctl_info)
+        w.OPS_CONFIG = self.tmp / "ops.json"
+        w.BEACON_STATE_FILE = self.tmp / "data" / "beacon-state.json"
+        w.launchctl_info = lambda label: {"loaded": True, "pid": "1"}
+        self.calls = []
+        self.code = "200"
+
+        def fake_run(cmd, input=None, capture_output=True, text=True, timeout=None, **kw):
+            self.calls.append({"cmd": cmd, "input": input})
+            return subprocess.CompletedProcess(cmd, 0, stdout=self.code, stderr="")
+
+        w.subprocess.run = fake_run
+        self.ledger({"job": "song-ingest", "ts": self.iso(0.1), "ok": True})
+
+    def tearDown(self):
+        (w.OPS_CONFIG, w.BEACON_STATE_FILE, w.subprocess.run, w.launchctl_info) = self.saved_beacon
+        super().tearDown()
+
+    def run_beacon(self, dry_run=False):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = w.run_beacon(dry_run)
+        return rc, out.getvalue()
+
+    def write_ops(self, **kw):
+        data = {"beat_url": "https://ref.supabase.co/functions/v1/beat", "token": "tok-SECRET-123",
+                "hc_ping_url": "https://hc-ping.com/uuid-here"}
+        data.update(kw)
+        w.OPS_CONFIG.write_text(json.dumps(data))
+
+    def test_missing_ops_config_is_a_logged_no_op(self):
+        rc, out = self.run_beacon()
+        self.assertEqual(rc, 0)
+        self.assertIn("config/ops.json missing", out)
+        self.assertEqual(self.calls, [])
+
+    def test_disabled_or_wrong_shaped_config_is_a_no_op(self):
+        for body in ('{"enabled": false, "beat_url": "https://x", "token": "t"}', "[1,2]",
+                     '{"beat_url": "http://insecure", "token": "t"}', "not json"):
+            w.OPS_CONFIG.write_text(body)
+            rc, out = self.run_beacon()
+            self.assertIn("nothing sent", out)
+        self.assertEqual(self.calls, [])
+
+    def test_token_and_ping_url_never_appear_in_argv(self):
+        self.write_ops()
+        rc, out = self.run_beacon()
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(self.calls), 2)
+        for call in self.calls:
+            argv = " ".join(call["cmd"])
+            self.assertNotIn("tok-SECRET-123", argv)
+            self.assertNotIn("uuid-here", argv)
+        self.assertIn("X-Ops-Token: tok-SECRET-123", self.calls[0]["input"])
+        self.assertIn("hc-ping.com/uuid-here", self.calls[1]["input"])
+        self.assertIn("sent", out)
+        self.assertFalse((self.tmp / "data" / "beacon-payload.json").exists())
+
+    def test_success_saves_marks_and_failure_keeps_them_for_retry(self):
+        self.write_ops(hc_ping_url=None)
+        self.code = "500"
+        _, out = self.run_beacon()
+        self.assertIn("post failed", out)
+        self.assertFalse(w.BEACON_STATE_FILE.exists())
+        self.code = "200"
+        self.run_beacon()
+        state = json.loads(w.BEACON_STATE_FILE.read_text())
+        self.assertIn("song-ingest", state["sent"])
+
+    def test_dry_run_prints_and_sends_nothing(self):
+        self.write_ops()
+        _, out = self.run_beacon(dry_run=True)
+        self.assertIn("would send", out)
+        self.assertIn("mac-alive", out)
+        self.assertEqual(self.calls, [])
+        self.assertFalse(w.BEACON_STATE_FILE.exists())
+
+    def test_an_exception_never_escapes(self):
+        self.write_ops()
+
+        def boom(*a, **k):
+            raise RuntimeError("disk on fire")
+
+        w.subprocess.run = boom
+        rc, out = self.run_beacon()
+        self.assertEqual(rc, 0)
+        self.assertIn("beacon:", out)
+
+
+class TestAtRiskUsesNoOptionalLocks(unittest.TestCase):
+    def test_git_status_never_takes_the_index_lock(self):
+        seen = []
+
+        def fake_run(cmd, cwd=None, timeout=20):
+            seen.append(cmd)
+            return ""
+
+        original_run, original_home = w.run, w.HOME
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "Projects" / "repo" / ".git").mkdir(parents=True)
+        w.run, w.HOME = fake_run, tmp
+        try:
+            w.check_at_risk_work([])
+        finally:
+            w.run, w.HOME = original_run, original_home
+        status_calls = [c for c in seen if "status" in c]
+        self.assertEqual(status_calls, [["git", "--no-optional-locks", "status", "--porcelain"]])
+
+
+
+class TestOpsScripts(unittest.TestCase):
+    """scripts/make-ops-tokens.py and scripts/manifest-sync-sql.py."""
+
+    SCRIPTS = Path(__file__).resolve().parent / "scripts"
+
+    def run_script(self, name, *args):
+        return subprocess.run([sys.executable, str(self.SCRIPTS / name), *args],
+                              capture_output=True, text=True, timeout=30)
+
+    def test_tokens_never_reach_stdout_and_hashes_match(self):
+        import hashlib
+        import re
+        import stat
+        out = Path(tempfile.mkdtemp()) / "tokens.txt"
+        result = self.run_script("make-ops-tokens.py", "--out", str(out))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o600)
+        tokens = dict(re.findall(r"\[(\w+)\].*?token: (ops_\w+_[\w-]+)", out.read_text(), re.S))
+        self.assertEqual(set(tokens), {"mac", "cloud", "routine", "monitor"})
+        for name, token in tokens.items():
+            self.assertNotIn(token, result.stdout)
+            self.assertIn(hashlib.sha256(token.encode()).hexdigest(), result.stdout)
+        self.assertIn("vault.create_secret", out.read_text())
+        self.assertNotIn("vault.create_secret", result.stdout)
+        self.assertIn("array['mac']::text[]", result.stdout)
+
+    def test_rotate_one_and_revoke(self):
+        out = Path(tempfile.mkdtemp()) / "t.txt"
+        result = self.run_script("make-ops-tokens.py", "--only", "cloud", "--out", str(out))
+        self.assertEqual(result.stdout.count("made "), 1)
+        revoke = self.run_script("make-ops-tokens.py", "--revoke", "mac")
+        self.assertEqual(revoke.stdout.strip(),
+                         "update ops.tokens set revoked_at = now() where name = 'mac';")
+        self.assertNotEqual(self.run_script("make-ops-tokens.py", "--only", "nope").returncode, 0)
+
+    def test_manifest_sync_sql_drops_mac_paths(self):
+        result = self.run_script("manifest-sync-sql.py")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.startswith("select ops.sync_expected($manifest$["))
+        self.assertNotIn("/Users/", result.stdout)
+        self.assertNotIn('"notes"', result.stdout)
+        payload = result.stdout.split("$manifest$")[1]
+        self.assertEqual(len(json.loads(payload)), len(mf.load_manifest()["jobs"]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

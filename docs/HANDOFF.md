@@ -29,3 +29,13 @@ Watchman migrated off The Room's ntfy config as part of the Room mothball (`/Use
 - `state.json` and the heartbeat ledger (`/Users/anthony/Automation/heartbeats.jsonl`) are unaffected by this change — same rotation and archive behavior as before.
 - The Room's own 7am ntfy digest was retired with the mothball; watchman's 7:45 report is now the only phone channel for "needs you" items.
 - Rollback: `git revert fc0784b` in this repo, then restart the watchman LaunchAgent (see RECIPE.md step D).
+
+## Cloud monitor and fleet-health merge (2026-10-06, lane X1a)
+
+- `config/expected.json` is the single manifest for this Mac and the cloud monitor (`docs/HEARTBEAT-SCHEMA.md`). `config.json` no longer holds `expected_intervals_hours`, `job_to_label`, `ignore_jobs` or `heartbeat_failure_ignored_jobs`.
+- Behaviour changes: failures use per-job `fail_threshold` (weekly Docs Scout and monthly audit: 2 in a row); `status: attention` is a warning, never an alert; `{ok: null, status: "ok"}` (om-reporting-base-ingest) now reads as healthy; `browser-shield-watv-emergency-archive` (30 h), `mymemo-helper` (6 h) and `mymemo-online-mission` (30 h, start timeout 2 h) have explicit limits; `git --no-optional-locks status` in the at-risk check; messages use manifest ids (`work-ingest`, not the ledger name).
+- New: `log_mtime` and `process` evidence (ported from fleet-health), reported under "Gone quiet" and "Not running" (digest-severity entries are listed in fleet-status only); `fleet-status` written on every full run to `fleet_status_out` in `config.json`.
+- New: `--beacon` (relay to the cloud monitor, no-op without `config/ops.json`); `data/beacon-state.json` remembers what was sent.
+- Cloud: `supabase/migrations/20261006070000_ops_schema.sql` (schema `ops`, RLS on, no policies, no API grants, retention cron), `supabase/functions/{beat,monitor,notify,status}`. Deno tests: `cd supabase/functions && deno test --allow-env tests/`.
+- Tokens: `python3 scripts/make-ops-tokens.py` on a trusted machine (prints only hashes; plaintext goes to a chmod 600 file). Manifest to cloud: `python3 scripts/manifest-sync-sql.py`.
+- Rollback: remove `--beacon` from the watchman-disk plist and revert the commit. Cloud rollback: `drop schema ops cascade; select cron.unschedule('ops-retention'); select cron.unschedule('ops-monitor');` and delete the four functions.

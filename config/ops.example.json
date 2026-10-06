@@ -1,0 +1,6 @@
+{
+  "enabled": true,
+  "beat_url": "https://cvuwdlmlukepwfffpgdu.supabase.co/functions/v1/beat",
+  "token": "PASTE-OPS_TOKEN_MAC-HERE",
+  "hc_ping_url": "https://hc-ping.com/PASTE-MAC-ALIVE-CHECK-UUID-HERE"
+}

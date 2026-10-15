@@ -39,3 +39,9 @@ Watchman migrated off The Room's ntfy config as part of the Room mothball (`/Use
 - Cloud: `supabase/migrations/20261006070000_ops_schema.sql` (schema `ops`, RLS on, no policies, no API grants, retention cron), `supabase/functions/{beat,monitor,notify,status}`. Deno tests: `cd supabase/functions && deno test --allow-env tests/`.
 - Tokens: `python3 scripts/make-ops-tokens.py` on a trusted machine (prints only hashes; plaintext goes to a chmod 600 file). Manifest to cloud: `python3 scripts/manifest-sync-sql.py`.
 - Rollback: remove `--beacon` from the watchman-disk plist and revert the commit. Cloud rollback: `drop schema ops cascade; select cron.unschedule('ops-retention'); select cron.unschedule('ops-monitor');` and delete the four functions.
+
+## Weekly Sabbath School job added (2026-10-14)
+
+- `config/expected.json` gains `work-weekly-pull` (ledger job `wmc-sabbath-weekly`, label `com.anthony.wmc-sabbath-weekly`, 240 hours of silence allowed). It writes a heartbeat only on Mondays or a catch-up day, so a 30 hour limit would page falsely. The test label list now counts 40 jobs.
+- The Mac's own checkout at `~/Projects/watchman` was still two commits behind (it predates the 2026-10-06 cloud monitor merge), so the live Mac Watchman reads the old `config.json` lists and does not yet watch this job. It was deliberately not pulled here, because pulling changes how the live Watchman alerts. Until it is pulled, `com.anthony.fleet-health` (its manifest already lists the job) is what watches it.
+- If the cloud monitor's job table is loaded from this file, re-run its sync (`scripts/manifest-sync-sql.py`) so the cloud side knows the new id.

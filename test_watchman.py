@@ -912,6 +912,7 @@ FLEET_HEALTH_LABELS = {
     "com.anthony.personal-flow", "com.anthony.personal-plaud", "com.anthony.preaching-companion",
     "com.anthony.video-transcriber", "com.anthony.ai-usage-app", "com.anthony.the-room",
     "com.anthony.claude-remote-control", "com.lvzion.academy-quiz-sync", "com.wmcacademy.filepull",
+    "com.anthony.wmc-sabbath-weekly",
     "com.anthony.fleet-health", "com.anthony.mymemo-online-mission", "com.anthony.mymemo-helper",
     "com.anthony.watchman-disk", "com.anthony.om-rcm-deposits", "com.anthony.om-rcm-insights",
     "com.anthony.household-budget-dashboard", "com.anthony.link-router",
@@ -1220,7 +1221,7 @@ class TestFleetEvaluation(_LedgerCase):
         w.write_fleet_status(results, out)
         doc = json.loads(out.read_text())
         self.assertEqual(set(doc), {"generated_at", "jobs"})
-        self.assertEqual(len(doc["jobs"]), 39)
+        self.assertEqual(len(doc["jobs"]), 40)
         allowed = {"ok", "stale", "failing", "attention", "unloaded", "missing-evidence"}
         for job in doc["jobs"]:
             self.assertEqual(set(job), {"label", "state", "last_evidence_time", "minutes_since"})

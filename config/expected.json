@@ -297,6 +297,21 @@
       "notes": "Event-driven (WatchPaths). Neutral id."
     },
     {
+      "id": "work-weekly-pull",
+      "host": "mac",
+      "ledger_job": "wmc-sabbath-weekly",
+      "label": "com.anthony.wmc-sabbath-weekly",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": null,
+      "interval_minutes": 10080,
+      "max_silence_hours": 240,
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Daily 10 AM calendar job that only works and writes a heartbeat on Monday, or a later day when Monday failed. Neutral id."
+    },
+    {
       "id": "browser-shield-refresh-archive",
       "host": "mac",
       "label": "com.anthony.browser-shield.refresh-archive",

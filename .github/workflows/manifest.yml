@@ -21,6 +21,9 @@ on:
     paths:
       - "config/**"
       - "manifest.py"
+      - "watchman.py"
+      - "test_watchman.py"
+      - "scripts/**"
       - "supabase/**"
       - ".github/workflows/manifest.yml"
   push:
@@ -38,6 +41,8 @@ jobs:
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
+      - name: Python files compile
+        run: python3 -m py_compile watchman.py manifest.py test_watchman.py scripts/*.py
       - name: Manifest matches its schema
         run: python3 -c "import sys, manifest as mf; e = mf.validate(mf.load_manifest()); print(*e, sep='\n'); sys.exit(1 if e else 0)"
       - uses: denoland/setup-deno@v2

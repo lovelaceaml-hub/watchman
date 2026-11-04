@@ -1231,6 +1231,10 @@ def main() -> int:
         ("unsaved work", lambda: check_at_risk_work(issues)),
     ]
     run_guarded(checks, issues)
+    # If the launchd check crashed, keep the old crash-loop baseline so the
+    # next run can still compare restart counts.
+    if "runs" not in new_state and "runs" in state:
+        new_state["runs"] = state["runs"]
 
     report = build_report(issues)
     stamp = datetime.now().strftime("%A %d %B, %-I:%M %p")

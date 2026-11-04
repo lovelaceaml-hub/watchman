@@ -896,24 +896,23 @@ try:
 except ImportError:  # pragma: no cover
     jsonschema = None
 
-# The 39 labels fleet-health's fleet-manifest.json covered on 2026-10-06.
-# fleet-status.json written by Watchman must list exactly these.
+# The labels fleet-health's fleet-manifest.json covered on 2026-10-06, less the
+# five jobs retired on 2026-11-03. fleet-status.json must list exactly these.
 FLEET_HEALTH_LABELS = {
     "com.anthony.song-ingest", "com.anthony.church-announcements",
     "com.anthony.church-announcements-summary", "com.anthony.ai-system-audit",
-    "com.anthony.projects-map", "com.anthony.watchman", "com.anthony.file-organizer-scan",
+    "com.anthony.watchman", "com.anthony.file-organizer-scan",
     "com.anthony.docs-scout-daily", "com.anthony.docs-scout-weekly", "com.anthony.zoom-reports",
     "com.anthony.church-data-backup", "com.anthony.mac-data-backup",
     "com.anthony.om-reporting-ingest", "com.anthony.ai-usage-claude-refresh",
     "com.anthony.ai-usage-collector", "com.anthony.claudechatarchive",
     "com.anthony.waple-to-music", "com.anthony.browser-shield.refresh-archive",
-    "com.anthony.browser-shield.refresh-watv-truth",
     "com.anthony.browser-shield.watv-emergency-archive", "com.anthony.browser-shield.helper",
-    "com.anthony.personal-flow", "com.anthony.personal-plaud", "com.anthony.preaching-companion",
+    "com.anthony.personal-plaud",
     "com.anthony.video-transcriber", "com.anthony.ai-usage-app", "com.anthony.the-room",
     "com.anthony.claude-remote-control", "com.lvzion.academy-quiz-sync", "com.wmcacademy.filepull",
     "com.anthony.wmc-sabbath-weekly",
-    "com.anthony.fleet-health", "com.anthony.mymemo-online-mission", "com.anthony.mymemo-helper",
+    "com.anthony.mymemo-online-mission", "com.anthony.mymemo-helper",
     "com.anthony.watchman-disk", "com.anthony.om-rcm-deposits", "com.anthony.om-rcm-insights",
     "com.anthony.household-budget-dashboard", "com.anthony.link-router",
     "com.anthony.menu-launchers",
@@ -1221,7 +1220,7 @@ class TestFleetEvaluation(_LedgerCase):
         w.write_fleet_status(results, out)
         doc = json.loads(out.read_text())
         self.assertEqual(set(doc), {"generated_at", "jobs"})
-        self.assertEqual(len(doc["jobs"]), 40)
+        self.assertEqual(len(doc["jobs"]), len(FLEET_HEALTH_LABELS))
         allowed = {"ok", "stale", "failing", "attention", "unloaded", "missing-evidence"}
         for job in doc["jobs"]:
             self.assertEqual(set(job), {"label", "state", "last_evidence_time", "minutes_since"})
@@ -1235,7 +1234,7 @@ class TestFleetEvaluation(_LedgerCase):
 class TestFleetEvidenceIssues(_LedgerCase):
     def test_a_stopped_service_and_a_stale_work_log_are_reported_digest_logs_are_not(self):
         original_info, original_mtime = w.launchctl_info, w.log_mtime
-        w.launchctl_info = lambda label: {"loaded": True} if label == "com.anthony.personal-flow" \
+        w.launchctl_info = lambda label: {"loaded": True} if label == "com.anthony.browser-shield.helper" \
             else {"loaded": True, "pid": "1"}
         w.log_mtime = lambda path: w.NOW - timedelta(hours=100)
         try:
@@ -1244,8 +1243,8 @@ class TestFleetEvidenceIssues(_LedgerCase):
         finally:
             w.launchctl_info, w.log_mtime = original_info, original_mtime
         text = "\n".join(m for _, m in issues)
-        self.assertIn("personal-flow", text)
-        self.assertIn(("stopped", "personal-flow (com.anthony.personal-flow) is not running"), issues)
+        self.assertIn("browser-shield-helper", text)
+        self.assertIn(("stopped", "browser-shield-helper (com.anthony.browser-shield.helper) is not running"), issues)
         self.assertIn("work-deposits", text)
         self.assertNotIn("waple-to-music", text)  # digest severity: listed, never paged
         self.assertNotIn("om-rcm", text)

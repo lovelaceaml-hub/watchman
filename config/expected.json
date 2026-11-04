@@ -185,18 +185,12 @@
     {
       "id": "projects-map",
       "host": "mac",
-      "label": "com.anthony.projects-map",
-      "evidence": "heartbeat",
-      "state": "active",
-      "severity": "default",
-      "schedule": {
-        "cron": "30 7 * * *",
-        "tz": "America/Los_Angeles"
-      },
-      "interval_minutes": 1440,
-      "max_silence_hours": 30,
+      "evidence": "none",
+      "state": "retired",
+      "severity": "digest",
       "detail": "drop",
-      "needs_mac": true
+      "needs_mac": true,
+      "notes": "Retired 2026-11-03: its skill file no longer exists, it crashed daily since 10-16. Plist in ~/Automation/_disabled."
     },
     {
       "id": "church-data-backup",
@@ -330,18 +324,12 @@
     {
       "id": "browser-shield-refresh-watv-truth",
       "host": "mac",
-      "label": "com.anthony.browser-shield.refresh-watv-truth",
-      "evidence": "heartbeat",
-      "state": "active",
-      "severity": "default",
-      "schedule": {
-        "cron": "30 3 * * 6",
-        "tz": "America/Los_Angeles"
-      },
-      "interval_minutes": 10080,
-      "max_silence_hours": 200,
+      "evidence": "none",
+      "state": "retired",
+      "severity": "digest",
       "detail": "drop",
-      "needs_mac": true
+      "needs_mac": true,
+      "notes": "Retired 2026-11-03: duplicate of browser-shield refresh-archive --all. Plist in ~/Automation/_disabled."
     },
     {
       "id": "browser-shield-watv-emergency-archive",
@@ -489,16 +477,12 @@
     {
       "id": "fleet-health",
       "host": "mac",
-      "label": "com.anthony.fleet-health",
-      "evidence": "log_mtime",
-      "state": "active",
+      "evidence": "none",
+      "state": "retired",
       "severity": "digest",
-      "interval_minutes": 1440,
-      "max_silence_hours": 30.0,
-      "path": "/Users/anthony/Library/Logs/fleet-health.log",
       "detail": "drop",
       "needs_mac": true,
-      "notes": "Retire after the 7-day side-by-side (spec 1.6 step 5): set state retired."
+      "notes": "Retired 2026-11-03: Watchman does the same check and now writes fleet-status.json. Plist in ~/Automation/_disabled."
     },
     {
       "id": "browser-shield-helper",
@@ -513,32 +497,33 @@
     {
       "id": "personal-flow",
       "host": "mac",
-      "label": "com.anthony.personal-flow",
-      "evidence": "process",
-      "state": "active",
-      "severity": "default",
+      "evidence": "none",
+      "state": "retired",
+      "severity": "digest",
       "detail": "drop",
-      "needs_mac": true
+      "needs_mac": true,
+      "notes": "Retired 2026-11-03: unused since September, Wispr Flow replaced it. Plist in ~/Automation/_disabled."
     },
     {
       "id": "preaching-companion",
       "host": "mac",
-      "label": "com.anthony.preaching-companion",
-      "evidence": "process",
-      "state": "active",
-      "severity": "default",
+      "evidence": "none",
+      "state": "retired",
+      "severity": "digest",
       "detail": "drop",
-      "needs_mac": true
+      "needs_mac": true,
+      "notes": "Retired 2026-11-03: private test copy, the live app is on Vercel. Plist in ~/Automation/_disabled."
     },
     {
       "id": "video-transcriber",
       "host": "mac",
       "label": "com.anthony.video-transcriber",
-      "evidence": "process",
+      "evidence": "manual",
       "state": "active",
       "severity": "default",
       "detail": "drop",
-      "needs_mac": true
+      "needs_mac": true,
+      "notes": "Starts when Chrome asks for it since 2026-11-03 and exits after 10 idle minutes, so no running process is normal. The local services check still probes it."
     },
     {
       "id": "household-budget-dashboard",

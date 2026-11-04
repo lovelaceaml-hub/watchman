@@ -148,6 +148,23 @@
       "needs_mac": true
     },
     {
+      "id": "github-check",
+      "host": "mac",
+      "label": "com.anthony.github-check",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": {
+        "cron": "0 9 * * 0",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 10080,
+      "max_silence_hours": 200,
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Weekly, Sunday 09:00. Added 2026-11-03: with no entry it fell under the 30 hour default and raised a false alarm."
+    },
+    {
       "id": "ai-system-audit",
       "host": "mac",
       "label": "com.anthony.ai-system-audit",

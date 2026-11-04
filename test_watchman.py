@@ -948,7 +948,7 @@ FLEET_HEALTH_LABELS = {
     "com.anthony.mymemo-online-mission", "com.anthony.mymemo-helper",
     "com.anthony.watchman-disk", "com.anthony.om-rcm-deposits", "com.anthony.om-rcm-insights",
     "com.anthony.household-budget-dashboard", "com.anthony.link-router",
-    "com.anthony.menu-launchers",
+    "com.anthony.menu-launchers", "com.anthony.github-check",
 }
 
 

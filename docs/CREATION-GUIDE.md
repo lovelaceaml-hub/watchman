@@ -66,7 +66,8 @@ LaunchAgent was missing.
 **A heartbeat warning is not always a process failure.** `docs-scout-weekly` can finish its
 briefs while its optional Google Drive archive mirror is unavailable, and the monthly
 `ai-system-audit` can record `attention` for findings that are already resolved on the next
-read. Those two jobs are listed in `heartbeat_failure_ignored_jobs`: Watchman still reports
+read. Since 2026-10-06 those two jobs have `fail_threshold: 2` in `config/expected.json`
+(the old `heartbeat_failure_ignored_jobs` list is gone): Watchman still reports
 their silence, a missing LaunchAgent, or a non-zero LaunchAgent exit code, but it does not
 re-alert on the old optional-leg/status line. This keeps a healthy schedule green without
 discarding the stronger runtime signals.
@@ -76,7 +77,7 @@ discarding the stronger runtime signals.
 ```
 watchman.py       the whole check — standard library only
 config.json       what to expect; no secrets
-test_watchman.py  35 tests, run with /usr/bin/python3 test_watchman.py
+test_watchman.py  the tests (133 as of 2026-11-03)
 launchagent/      the 3:00 AM and 8:00 AM schedule
 scripts/install.sh  refuses to schedule a check that does not run
 data/             state, last report, log — all gitignored
@@ -94,6 +95,10 @@ replays the real Academy Quiz outage to confirm it would now be caught.
 ```bash
 cd ~/Projects/watchman && /usr/bin/python3 test_watchman.py
 ```
+
+Running the whole test file is a full-suite run. Since 2026-10-17 that needs Anthony's
+explicit approval first (see AGENTS.md). Without it, run only the tests for what changed,
+for example `/usr/bin/python3 -m unittest test_watchman.TestDiskSpaceCheck`.
 
 ## Deliberately not built
 

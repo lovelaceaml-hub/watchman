@@ -13,6 +13,8 @@
 
 !docs/
 !docs/*.md
+!docs/reviews/
+!docs/reviews/*.md
 
 !launchagent/
 !launchagent/*.plist

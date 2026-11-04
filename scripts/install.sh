@@ -21,7 +21,7 @@ echo "  ✓ the check runs"
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 cp "$ROOT/launchagent/$LABEL.plist" "$PLIST"
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
-echo "  ✓ scheduled for 7:45 every morning"
+echo "  ✓ scheduled for 3:00 and 8:00 every morning"
 
 if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
   echo

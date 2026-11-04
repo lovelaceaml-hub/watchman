@@ -16,8 +16,6 @@ MANIFEST_FILE = ROOT / "config" / "expected.json"
 SCHEMA_FILE = ROOT / "config" / "expected.schema.json"
 HEARTBEAT_SCHEMA_FILE = ROOT / "config" / "heartbeat.schema.json"
 
-ALERTING_STATES = ("active",)
-QUIET_STATES = ("paused", "retired")
 
 
 # ------------------------------------------------------------ schema checker

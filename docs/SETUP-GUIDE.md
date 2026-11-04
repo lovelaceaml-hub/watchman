@@ -54,8 +54,8 @@ Since 2026-08-16, Watchman owns its own notification channel: its own `config/no
 (chmod 600, gitignored; committed template `config/notify.example.json`) — see
 `/Users/anthony/Projects/docs/room-mothball/RECIPE.md`. It no longer reads The Room's config.
 
-If the ntfy send ever fails, Watchman falls back to a notification on the Mac itself rather
-than failing silently.
+Every alert also shows a notification on the Mac itself, so if the ntfy send ever fails
+the alert is still seen there rather than lost.
 
 **One thing worth knowing:** the Python installed from python.org on this Mac cannot verify
 HTTPS certificates (`CERTIFICATE_VERIFY_FAILED`), so Watchman sends through `curl`, which uses

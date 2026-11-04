@@ -397,6 +397,22 @@ class TestNotifyConfig(unittest.TestCase):
         self.assertEqual(w.load_notify_config(), {})
 
 
+class TestRunGuarded(unittest.TestCase):
+    def test_a_crashing_check_is_reported_and_the_rest_still_run(self):
+        issues = []
+        ran = []
+
+        def boom():
+            raise RuntimeError("broken")
+
+        w.run_guarded([("first", boom), ("second", lambda: ran.append(1))], issues)
+        self.assertEqual(ran, [1])
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0][0], "watchman")
+        self.assertIn("first check crashed", issues[0][1])
+        self.assertIn("Watchman itself", w.build_report(issues))
+
+
 class TestServiceFallbacks(unittest.TestCase):
     class Response:
         status = 200
@@ -410,6 +426,23 @@ class TestServiceFallbacks(unittest.TestCase):
 
         def read(self, _limit=-1):
             return b'{"daemon":"BrowserShieldHelper"}'
+
+    def test_non_http_reply_is_down_not_a_crash(self):
+        original_config = w.CONFIG
+        original_urlopen = w.urllib.request.urlopen
+        w.CONFIG = {"services": [{"name": "odd", "url": "http://odd"}]}
+
+        def fake_urlopen(url, timeout=6):
+            raise w.http.client.BadStatusLine("garbage")
+
+        w.urllib.request.urlopen = fake_urlopen
+        issues = []
+        try:
+            w.check_services(issues)
+        finally:
+            w.CONFIG = original_config
+            w.urllib.request.urlopen = original_urlopen
+        self.assertEqual([k for k, _ in issues], ["service"])
 
     def test_approved_fallback_port_counts_as_healthy(self):
         original_config = w.CONFIG

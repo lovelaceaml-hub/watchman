@@ -13,6 +13,8 @@ Section 11 added bounded rotation for `/Users/anthony/Automation/heartbeats.json
 /usr/bin/python3 /Users/anthony/Projects/watchman/watchman.py --dry-run
 ```
 
+The first line is the full suite: since 2026-10-17 it needs Anthony's explicit approval for that run (AGENTS.md). Otherwise run only the affected test classes. In GitHub the suite runs only from a manual "Run workflow" with `full_suite_approved` set to true.
+
 The dry run must not rotate files, save state, or send notifications. Sandbox-restricted runs can falsely report localhost services as unavailable; use a real local run for final service evidence.
 
 ## Privacy and rollback
@@ -27,7 +29,7 @@ Watchman migrated off The Room's ntfy config as part of the Room mothball (`/Use
 - There is no fallback to The Room's config — if `notify.json` is missing or unreadable, notification sends fail rather than reading the old path.
 - Verified with `--test-notify`: exit 0, `push accepted` on the real phone.
 - `state.json` and the heartbeat ledger (`/Users/anthony/Automation/heartbeats.jsonl`) are unaffected by this change — same rotation and archive behavior as before.
-- The Room's own 7am ntfy digest was retired with the mothball; watchman's 7:45 report is now the only phone channel for "needs you" items.
+- The Room's own 7am ntfy digest was retired with the mothball; watchman's morning report (then 7:45, now 3:00 and 8:00) is now the only phone channel for "needs you" items.
 - Rollback: `git revert fc0784b` in this repo, then restart the watchman LaunchAgent (see RECIPE.md step D).
 
 ## Cloud monitor and fleet-health merge (2026-10-06, lane X1a)

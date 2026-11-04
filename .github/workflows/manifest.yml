@@ -3,9 +3,10 @@
 # "Run workflow", and set full_suite_approved to true. It never starts on
 # pushes, pull requests, merges or schedules.
 #
-# On push to main, the sync of config/expected.json into ops.expected still
-# runs (it is a data upload, not a test suite) and only checks that the
-# manifest file is valid JSON first.
+# Pull requests get only focused checks: the manifest is valid against its
+# schema, and the Edge Functions pass lint. On push to main, the sync of
+# config/expected.json into ops.expected still runs (a data upload, not a
+# test suite) after the same manifest check.
 name: Manifest and tests
 
 on:
@@ -16,6 +17,12 @@ on:
         type: boolean
         required: true
         default: false
+  pull_request:
+    paths:
+      - "config/**"
+      - "manifest.py"
+      - "supabase/**"
+      - ".github/workflows/manifest.yml"
   push:
     branches: [main]
     paths:
@@ -25,6 +32,21 @@ permissions:
   contents: read
 
 jobs:
+  focused:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Manifest matches its schema
+        run: python3 -c "import sys, manifest as mf; e = mf.validate(mf.load_manifest()); print(*e, sep='\n'); sys.exit(1 if e else 0)"
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Edge Function lint
+        working-directory: supabase/functions
+        run: deno lint
+
   test:
     if: github.event_name == 'workflow_dispatch' && inputs.full_suite_approved
     runs-on: ubuntu-latest
@@ -49,8 +71,8 @@ jobs:
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
-      - name: Check the manifest is valid JSON
-        run: python3 -m json.tool config/expected.json > /dev/null
+      - name: Manifest matches its schema (the sync deletes rows missing from it)
+        run: python3 -c "import sys, manifest as mf; e = mf.validate(mf.load_manifest()); print(*e, sep='\n'); sys.exit(1 if e else 0)"
       - name: Sync expected.json into ops.expected
         env:
           OPS_TOKEN_MANIFEST: ${{ secrets.OPS_TOKEN_MANIFEST }}

@@ -5,7 +5,8 @@ Reads what already exists on this Mac (the heartbeat ledger, launchd, local
 services, git state) and sends ONE phone notification when something is wrong.
 Silence means everything is fine.
 
-Uses no AI credits and installs nothing new: the phone channel is its own
+Installs nothing new. Its only AI use is the optional CLI sign-in probe
+(cli_signins in config.json), a tiny prompt per CLI per run. The phone channel is its own
 ntfy topic, kept in config/notify.json (chmod 600, gitignored) so the topic
 never lands in this repo's history.
 
@@ -19,6 +20,7 @@ never lands in this repo's history.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import plistlib
 import os
@@ -69,7 +71,7 @@ BEACON_STATE_FILE = ROOT / "data" / "beacon-state.json"
 FLEET_STATUS_OUT = Path(
     CONFIG.get("fleet_status_out", HOME / "Automation" / "fleet-status.watchman.json")
 ).expanduser()
-UID = 501
+UID = os.getuid()  # 501 on Anthony's Mac
 
 NOW = datetime.now(timezone.utc)
 
@@ -291,8 +293,6 @@ def check_silent_jobs(beats: dict[str, dict], issues: list) -> None:
     for job, beat in sorted(beats.items()):
         entry = manifest_entry_for(job)
         if entry is not None and entry.get("state") != "active":
-            continue
-        if entry is None and job in CONFIG.get("ignore_jobs", []):
             continue
         name = entry["id"] if entry else job
         limit = (mf.silence_limit_hours(entry) if entry else None) or CONFIG["default_max_age_hours"]
@@ -529,7 +529,10 @@ def check_services(issues: list) -> None:
                             continue
                     healthy = True
                     break
-            except (json.JSONDecodeError, urllib.error.URLError, OSError, ValueError):
+            except (json.JSONDecodeError, urllib.error.URLError, OSError, ValueError,
+                    http.client.HTTPException):
+                # HTTPException (e.g. BadStatusLine from a non-HTTP listener)
+                # is not an OSError; without it one odd port stopped the run.
                 continue
         if not healthy:
             issues.append(("service", f"{svc['name']} is not answering at {', '.join(urls)}"))
@@ -848,8 +851,22 @@ HEADINGS = {
     "branch": "Live code not on main",
     "uncommitted": "Not saved",
     "unpushed": "Not backed up",
+    "watchman": "Watchman itself",
 }
 ORDER = list(HEADINGS)
+
+
+def run_guarded(checks: list, issues: list) -> None:
+    """Run each (name, callable) check; a crash becomes an issue, not silence.
+
+    Silence means healthy, so a check that throws and stops the run would
+    look exactly like "all fine". Each failure is reported and the rest run.
+    """
+    for name, check in checks:
+        try:
+            check()
+        except Exception as exc:  # reported below, never swallowed
+            issues.append(("watchman", f"the {name} check crashed ({type(exc).__name__}: {exc})"))
 
 
 def build_report(issues: list) -> str:
@@ -1200,17 +1217,20 @@ def main() -> int:
     beats = read_heartbeats()
     history = heartbeat_history()
 
-    check_disk_space(issues)
-    check_launchd(state, issues, new_state)
-    check_silent_jobs(beats, issues)
-    check_missing_agents(beats, issues)
-    check_fleet_evidence(issues, history)
-    check_services(issues)
-    check_cli_signins(issues)
-    check_mirrored_files(issues)
-    check_big_logs(issues)
-    check_production_branches(issues)
-    check_at_risk_work(issues)
+    checks = [
+        ("storage", lambda: check_disk_space(issues)),
+        ("launchd", lambda: check_launchd(state, issues, new_state)),
+        ("gone quiet", lambda: check_silent_jobs(beats, issues)),
+        ("schedule missing", lambda: check_missing_agents(beats, issues)),
+        ("fleet evidence", lambda: check_fleet_evidence(issues, history)),
+        ("services", lambda: check_services(issues)),
+        ("sign-ins", lambda: check_cli_signins(issues)),
+        ("mirrored files", lambda: check_mirrored_files(issues)),
+        ("log size", lambda: check_big_logs(issues)),
+        ("live branches", lambda: check_production_branches(issues)),
+        ("unsaved work", lambda: check_at_risk_work(issues)),
+    ]
+    run_guarded(checks, issues)
 
     report = build_report(issues)
     stamp = datetime.now().strftime("%A %d %B, %-I:%M %p")
@@ -1232,7 +1252,7 @@ def main() -> int:
 
     delivery = ""
     if issues:
-        urgent = any(k in ("crashloop", "service", "missing") for k, _ in issues)
+        urgent = any(k in ("crashloop", "service", "missing", "watchman") for k, _ in issues)
         sent = notify(
             f"{len(issues)} thing{'s' if len(issues) != 1 else ''} need you",
             report,

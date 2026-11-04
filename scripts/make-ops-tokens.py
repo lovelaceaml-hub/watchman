@@ -144,7 +144,7 @@ def main() -> int:
         print(f"update ops.tokens set revoked_at = now() where name = '{args.revoke}';")
         return 0
 
-    names = args.only.split(",") if args.only else list(DEFAULT)
+    names = list(dict.fromkeys(args.only.split(","))) if args.only else list(DEFAULT)
     if args.with_manifest and "manifest" not in names:
         names.append("manifest")
     unknown = [n for n in names if n not in TOKENS]

@@ -41,11 +41,11 @@
       "state": "active",
       "severity": "high",
       "schedule": {
-        "cron": "*/5 * * * *",
+        "cron": "0 */4 * * *",
         "tz": "America/Los_Angeles"
       },
-      "interval_minutes": 5,
-      "max_silence_hours": 1,
+      "interval_minutes": 240,
+      "max_silence_hours": 8.5,
       "detail": "allow",
       "needs_mac": true,
       "notes": "Signal pipeline on the Mac until the VM cutover (signal-song-ingest)."

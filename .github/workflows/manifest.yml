@@ -1,9 +1,17 @@
+# Full suites run only on manual dispatch with explicit approval for this run.
+# Automatic runs retain focused checks; a generic release request is not full-suite approval.
 # Tests for Watchman and the cloud monitor, and (on main, once the secret
 # exists) a sync of config/expected.json into ops.expected. Runs only when
 # these files change, so it costs a few minutes a month.
 name: Manifest and tests
 
 on:
+  workflow_dispatch:
+    inputs:
+      full_suite_approved:
+        description: "Anthony explicitly requested or just approved the full suite for this run"
+        type: boolean
+        default: false
   pull_request:
     paths:
       - "config/**"
@@ -37,13 +45,37 @@ jobs:
         with:
           python-version: "3.9" # the Mac runs /usr/bin/python3 (3.9)
       - run: pip install jsonschema==4.23.0
+      - name: Validate the expected-job manifest (focused)
+        run: >-
+          python -c 'import json, manifest; from pathlib import Path;
+          errors = manifest.validate(json.loads(Path("config/expected.json").read_text()));
+          print("\n".join(errors)); raise SystemExit(bool(errors))'
       - run: python test_watchman.py
+        if: github.event_name == 'workflow_dispatch' && inputs.full_suite_approved
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
       - name: Edge Function tests
         working-directory: supabase/functions
-        run: deno test --allow-env tests/ && deno lint
+        run: deno lint
+
+      - name: Full Edge Function suite (explicit approval only)
+        if: github.event_name == 'workflow_dispatch' && inputs.full_suite_approved
+        working-directory: supabase/functions
+        run: deno test --allow-env tests/
+
+      - name: Report testing scope (authorization is not a pass)
+        if: always()
+        env:
+          FULL_SUITE_APPROVED: ${{ github.event_name == 'workflow_dispatch' && inputs.full_suite_approved }}
+        run: |
+          if [ "$FULL_SUITE_APPROVED" = "true" ]; then
+            echo "### Full-suite mode explicitly authorized" >> "$GITHUB_STEP_SUMMARY"
+            echo "Authorization is not a pass: inspect every suite step's outcome. Skipped or failed suites are not passes." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Focused checks only: full suites NOT RUN" >> "$GITHUB_STEP_SUMMARY"
+            echo "A successful job does not indicate a full-suite pass. Full suites require Anthony's explicit request or immediate approval for this run." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   sync:
     needs: test

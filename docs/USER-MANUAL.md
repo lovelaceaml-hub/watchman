@@ -85,7 +85,8 @@ Run the tests. They feed it fake failures and confirm it notices:
 cd ~/Projects/watchman && /usr/bin/python3 test_watchman.py
 ```
 
-All 35 should pass.
+All of them should pass (133 as of 2026-11-03). Ask Claude to run them for you: running the
+whole set needs your say-so first, under the 2026-10-17 testing rule.
 
 ## Where the alert actually goes
 

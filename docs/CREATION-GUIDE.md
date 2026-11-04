@@ -76,7 +76,7 @@ discarding the stronger runtime signals.
 ```
 watchman.py       the whole check — standard library only
 config.json       what to expect; no secrets
-test_watchman.py  35 tests, run with /usr/bin/python3 test_watchman.py
+test_watchman.py  the tests (133 as of 2026-11-03)
 launchagent/      the 3:00 AM and 8:00 AM schedule
 scripts/install.sh  refuses to schedule a check that does not run
 data/             state, last report, log — all gitignored
@@ -94,6 +94,10 @@ replays the real Academy Quiz outage to confirm it would now be caught.
 ```bash
 cd ~/Projects/watchman && /usr/bin/python3 test_watchman.py
 ```
+
+Running the whole test file is a full-suite run. Since 2026-10-17 that needs Anthony's
+explicit approval first (see AGENTS.md). Without it, run only the tests for what changed,
+for example `/usr/bin/python3 -m unittest test_watchman.TestDiskSpaceCheck`.
 
 ## Deliberately not built
 

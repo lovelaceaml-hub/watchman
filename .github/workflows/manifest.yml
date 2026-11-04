@@ -1,34 +1,32 @@
-# Tests for Watchman and the cloud monitor, and (on main, once the secret
-# exists) a sync of config/expected.json into ops.expected. Runs only when
-# these files change, so it costs a few minutes a month.
+# Watchman's full test suite runs only by hand, with Anthony's explicit
+# approval (AGENTS.md rule of 2026-10-17): Actions, "Manifest and tests",
+# "Run workflow", and set full_suite_approved to true. It never starts on
+# pushes, pull requests, merges or schedules.
+#
+# On push to main, the sync of config/expected.json into ops.expected still
+# runs (it is a data upload, not a test suite) and only checks that the
+# manifest file is valid JSON first.
 name: Manifest and tests
 
 on:
-  pull_request:
-    paths:
-      - "config/**"
-      - "manifest.py"
-      - "watchman.py"
-      - "test_watchman.py"
-      - "scripts/**"
-      - "supabase/**"
-      - ".github/workflows/manifest.yml"
+  workflow_dispatch:
+    inputs:
+      full_suite_approved:
+        description: "Anthony approved a full-suite run for this exact run"
+        type: boolean
+        required: true
+        default: false
   push:
     branches: [main]
     paths:
       - "config/expected.json"
-      - "config/expected.schema.json"
-      - "manifest.py"
-      - "watchman.py"
-      - "test_watchman.py"
-      - "supabase/**"
-      - ".github/workflows/manifest.yml"
 
 permissions:
   contents: read
 
 jobs:
   test:
+    if: github.event_name == 'workflow_dispatch' && inputs.full_suite_approved
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -46,12 +44,13 @@ jobs:
         run: deno test --allow-env tests/ && deno lint
 
   sync:
-    needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
+      - name: Check the manifest is valid JSON
+        run: python3 -m json.tool config/expected.json > /dev/null
       - name: Sync expected.json into ops.expected
         env:
           OPS_TOKEN_MANIFEST: ${{ secrets.OPS_TOKEN_MANIFEST }}

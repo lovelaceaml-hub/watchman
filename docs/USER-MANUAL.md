@@ -59,21 +59,21 @@ into it" — and it has everything needed to start.
 
 ## Changing what it watches
 
-Everything adjustable lives in `~/Projects/watchman/config.json`, which has no passwords or
+Which jobs it expects, and how long each may stay quiet, live in
+`~/Projects/watchman/config/expected.json` (one entry per job: its quiet limit, how many
+failures in a row count, and whether it is active, paused or retired). See
+[HEARTBEAT-SCHEMA.md](HEARTBEAT-SCHEMA.md).
+
+Everything else adjustable lives in `~/Projects/watchman/config.json`, which has no passwords or
 private addresses in it:
 
-- **`expected_intervals_hours`** — how long a job may stay quiet before it is reported. A job
-  that runs every five minutes is given an hour; a weekly job is given eight days.
 - **`services`** — the local apps it checks are answering.
 - **`log_size_mb`** — the size a log has to reach before it is reported. Currently 25 MB.
 - **`production_from_main`** — apps whose live code is supposed to come from `main`. Only
   Study Rooms is listed, because the Preaching and Academy Quiz side branches are deliberate
   previews and flagging them would be wrong.
-- **`ignore_jobs`** — jobs that are retired and should not be reported as quiet.
-- **`heartbeat_failure_ignored_jobs`** — `docs-scout-weekly` and `ai-system-audit` can record
-  an optional archive/status warning even when their LaunchAgent completed successfully. Their
-  silence, missing schedule, and non-zero LaunchAgent exit are still reported; only that
-  non-runtime heartbeat classification is ignored.
+- Retired jobs and the "two failures in a row" rule for the weekly Docs Scout and the monthly
+  audit are now set per job in `config/expected.json` (since 2026-10-06), not here.
 
 After editing, check it still works: `/usr/bin/python3 ~/Projects/watchman/watchman.py --dry-run`
 

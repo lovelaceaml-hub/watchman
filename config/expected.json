@@ -435,19 +435,6 @@
       "needs_mac": true
     },
     {
-      "id": "claudechatarchive",
-      "host": "mac",
-      "label": "com.anthony.claudechatarchive",
-      "evidence": "log_mtime",
-      "state": "active",
-      "severity": "digest",
-      "interval_minutes": 360,
-      "max_silence_hours": 12.0,
-      "path": "/Users/anthony/Claude Chat Archive/archive-log.txt",
-      "detail": "drop",
-      "needs_mac": true
-    },
-    {
       "id": "waple-to-music",
       "host": "mac",
       "label": "com.anthony.waple-to-music",
@@ -1378,6 +1365,23 @@
       "rotate_by": "2027-09-28",
       "detail": "drop",
       "notes": "gh-hosting-deploy@lvz-rooms (study-room-scheduler README)."
+    },
+    {
+      "id": "session-log-archive",
+      "host": "mac",
+      "label": "com.anthony.session-log-archive",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "default",
+      "schedule": {
+        "cron": "15 2 * * 0",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 10080,
+      "max_silence_hours": 192,
+      "detail": "drop",
+      "needs_mac": true,
+      "notes": "Weekly encrypted session log archive to Drive. Mac job because the logs exist only on this Mac and must be encrypted here."
     }
   ]
 }

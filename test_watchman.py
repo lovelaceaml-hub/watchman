@@ -1220,7 +1220,7 @@ class TestFleetEvaluation(_LedgerCase):
         w.write_fleet_status(results, out)
         doc = json.loads(out.read_text())
         self.assertEqual(set(doc), {"generated_at", "jobs"})
-        self.assertEqual(len(doc["jobs"]), 40)
+        self.assertEqual(len(doc["jobs"]), len(FLEET_HEALTH_LABELS))
         allowed = {"ok", "stale", "failing", "attention", "unloaded", "missing-evidence"}
         for job in doc["jobs"]:
             self.assertEqual(set(job), {"label", "state", "last_evidence_time", "minutes_since"})

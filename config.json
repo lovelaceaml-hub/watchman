@@ -99,5 +99,5 @@
     }
   ],
   "_fleet_status_comment": "Watchman writes fleet-status.json in fleet-health's exact shape on every full run. During the 7-day side-by-side it writes the .watchman.json copy so the two can be diffed; at cutover this becomes /Users/anthony/Automation/fleet-status.json and fleet-health is retired.",
-  "fleet_status_out": "/Users/anthony/Automation/fleet-status.watchman.json"
+  "fleet_status_out": "/Users/anthony/Automation/fleet-status.json"
 }

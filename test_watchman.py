@@ -934,7 +934,7 @@ except ImportError:  # pragma: no cover
 FLEET_HEALTH_LABELS = {
     "com.anthony.song-ingest", "com.anthony.church-announcements",
     "com.anthony.church-announcements-summary", "com.anthony.ai-system-audit",
-    "com.anthony.watchman", "com.anthony.file-organizer-scan",
+    "com.anthony.watchman",
     "com.anthony.docs-scout-daily", "com.anthony.docs-scout-weekly", "com.anthony.zoom-reports",
     "com.anthony.church-data-backup", "com.anthony.mac-data-backup",
     "com.anthony.session-log-archive",
@@ -943,7 +943,7 @@ FLEET_HEALTH_LABELS = {
     "com.anthony.waple-to-music", "com.anthony.browser-shield.refresh-archive",
     "com.anthony.browser-shield.watv-emergency-archive", "com.anthony.browser-shield.helper",
     "com.anthony.personal-plaud",
-    "com.anthony.video-transcriber", "com.anthony.ai-usage-app", "com.anthony.the-room",
+    "com.anthony.ai-usage-app", "com.anthony.the-room",
     "com.anthony.claude-remote-control", "com.lvzion.academy-quiz-sync", "com.wmcacademy.filepull",
     "com.anthony.wmc-sabbath-weekly",
     "com.anthony.mymemo-online-mission", "com.anthony.mymemo-helper",

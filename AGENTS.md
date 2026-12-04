@@ -17,6 +17,6 @@ Shared defaults: `~/.claude/INSTRUCTIONS.md`
 ## Project conventions
 
 - Silence means healthy: warnings report current, actionable failures rather than stale history or "nothing to report" messages.
-- The shared heartbeat ledger is `/Users/anthony/Automation/heartbeats.jsonl`. Its rotated archives live outside Git in `/Users/anthony/.claude/backups/watchman-heartbeats` and stay preserved across code rollbacks.
+- The shared heartbeat ledger is `/Users/anthony/Automation/heartbeats.jsonl`. Its rotated archives live outside Git and stay preserved across code rollbacks.
 - The `.gitignore` is an allow-list, keeping notification endpoints, tokens, heartbeat details, `data/`, and private service configuration out of Git.
 - Notification settings come from `config/notify.json` (`chmod 600`, git-ignored; template in `config/notify.example.json`), with no fallback to The Room's old config.

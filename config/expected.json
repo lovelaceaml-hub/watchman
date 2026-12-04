@@ -134,18 +134,12 @@
     {
       "id": "file-organizer-scan",
       "host": "mac",
-      "label": "com.anthony.file-organizer-scan",
-      "evidence": "heartbeat",
-      "state": "active",
-      "severity": "default",
-      "schedule": {
-        "cron": "30 9 * * 0",
-        "tz": "America/Los_Angeles"
-      },
-      "interval_minutes": 10080,
-      "max_silence_hours": 200,
+      "evidence": "none",
+      "state": "retired",
+      "severity": "digest",
       "detail": "drop",
-      "needs_mac": true
+      "needs_mac": true,
+      "notes": "Retired 2026-12-04: LaunchAgent and ~/Automation/file-organizer removed."
     },
     {
       "id": "github-check",
@@ -521,13 +515,12 @@
     {
       "id": "video-transcriber",
       "host": "mac",
-      "label": "com.anthony.video-transcriber",
-      "evidence": "manual",
-      "state": "active",
-      "severity": "default",
+      "evidence": "none",
+      "state": "retired",
+      "severity": "digest",
       "detail": "drop",
       "needs_mac": true,
-      "notes": "Starts when Chrome asks for it since 2026-11-03 and exits after 10 idle minutes, so no running process is normal. The local services check still probes it."
+      "notes": "Retired 2026-12-04: LaunchAgent removed."
     },
     {
       "id": "household-budget-dashboard",

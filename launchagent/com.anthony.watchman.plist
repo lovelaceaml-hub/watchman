@@ -5,6 +5,12 @@
   <key>Label</key>
   <string>com.anthony.watchman</string>
 
+    <key>EnvironmentVariables</key>
+    <dict>
+      <key>DEVELOPER_DIR</key>
+      <string>/Library/Developer/CommandLineTools</string>
+    </dict>
+
   <key>ProgramArguments</key>
   <array>
     <string>/usr/bin/python3</string>

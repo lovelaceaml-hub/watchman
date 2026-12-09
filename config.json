@@ -78,9 +78,9 @@
       ]
     }
   ],
-  "_paused_jobs_comment": "com.lvzion.academy-quiz-sync was paused on 2026-08-28 (launchctl disable + bootout). Academy Quiz is on hold, and its Google Drive source folder moved, so the job could only fail. It is ignored here so a deliberate pause does not raise an alarm every morning. To bring it back: launchctl enable, bootstrap the plist, fix ACADEMY_SOURCE_ROOT in academy-quiz-app/scripts/sync_subjects.py, and undo this entry.",
+  "_paused_jobs_comment": "com.lvzion.academy-quiz-sync was paused on 2026-08-28 (launchctl disable + bootout). Academy Quiz is on hold, and its Google Drive source folder moved, so the job could only fail. config/expected.json marks it state paused (id academy-quiz-sync), so a deliberate pause raises no alarm. To bring it back: launchctl enable, bootstrap the plist, fix ACADEMY_SOURCE_ROOT in academy-quiz-app/scripts/sync_subjects.py, and set that entry back to active.",
   "_mirrored_files_comment": "Files that exist in two places on purpose and must stay identical. The exporter has to live in personal-plaud to run (it imports that project's modules) but is day-job code, so it is gitignored there and backed up in the work repo instead. Two copies with nothing watching them is how they silently drift.",
   "mirrored_files": [],
-  "_fleet_status_comment": "Watchman writes fleet-status.json in fleet-health's exact shape on every full run. During the 7-day side-by-side it writes the .watchman.json copy so the two can be diffed; at cutover this becomes /Users/anthony/Automation/fleet-status.json and fleet-health is retired.",
+  "_fleet_status_comment": "Watchman writes fleet-status.json in fleet-health's exact shape on every full run. fleet-health was retired on 2026-11-03 (config/expected.json), so this is the only writer.",
   "fleet_status_out": "/Users/anthony/Automation/fleet-status.json"
 }

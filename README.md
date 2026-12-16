@@ -13,7 +13,7 @@ The one thing on this Mac that tells you when something needs you.
 
 Twice each morning — at 3:00 and again at 8:00 — it checks this Mac and sends **one** message
 to your phone, but only
-if something is wrong. **Silence means everything is fine.** It never sends a "nothing to
+if something is wrong. **Silence means everything is fine.** A problem is pushed when it is new. Problems you already know about are repeated at most once a day, at low priority, with a count of how many are still waiting. It never sends a "nothing to
 report" message, because a notification you learn to ignore is worse than none.
 
 It checks nine things:

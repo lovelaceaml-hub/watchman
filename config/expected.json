@@ -277,14 +277,14 @@
       "ledger_job": "om-reporting-base-ingest",
       "label": "com.anthony.om-reporting-ingest",
       "evidence": "heartbeat",
-      "state": "active",
+      "state": "paused",
       "severity": "default",
       "schedule": null,
       "interval_minutes": 1440,
       "max_silence_hours": 200,
       "detail": "drop",
       "needs_mac": true,
-      "notes": "Event-driven (WatchPaths). Neutral id; no detail ever leaves the Mac."
+      "notes": "Paused 2026-12-09: Anthony stopped the automatic OptimuMedicine downloads and the job is disabled in launchd. Set back to active when it is switched on again. Event-driven (WatchPaths). Neutral id; no detail ever leaves the Mac."
     },
     {
       "id": "work-filepull",
@@ -367,7 +367,7 @@
       "state": "active",
       "severity": "high",
       "schedule": {
-        "cron": "0 1 * * *",
+        "cron": "0 3 * * *",
         "tz": "America/Los_Angeles"
       },
       "interval_minutes": 1440,
@@ -396,28 +396,28 @@
       "host": "mac",
       "label": "com.anthony.om-rcm-deposits",
       "evidence": "log_mtime",
-      "state": "active",
+      "state": "paused",
       "severity": "default",
       "interval_minutes": 30,
       "max_silence_hours": 2.0,
       "path": "/Users/anthony/Library/Logs/om-rcm-deposits.log",
       "detail": "drop",
       "needs_mac": true,
-      "notes": "Neutral id. The log is read for its modification time only, never its contents."
+      "notes": "Paused 2026-12-09: Anthony stopped the automatic OptimuMedicine downloads and the job is disabled in launchd. Set back to active when it is switched on again. Neutral id. The log is read for its modification time only, never its contents."
     },
     {
       "id": "work-insights",
       "host": "mac",
       "label": "com.anthony.om-rcm-insights",
       "evidence": "log_mtime",
-      "state": "active",
+      "state": "paused",
       "severity": "default",
       "interval_minutes": 1440,
       "max_silence_hours": 30.0,
       "path": "/Users/anthony/Library/Logs/om-rcm-insights.log",
       "detail": "drop",
       "needs_mac": true,
-      "notes": "Neutral id. The deposits job also appends to this log, so a fresh mtime cannot alone prove the 07:00 run."
+      "notes": "Paused 2026-12-09: Anthony stopped the automatic OptimuMedicine downloads and the job is disabled in launchd. Set back to active when it is switched on again. Neutral id. The deposits job also appends to this log, so a fresh mtime cannot alone prove the 07:00 run."
     },
     {
       "id": "ai-usage-claude-refresh",
@@ -450,13 +450,14 @@
       "host": "mac",
       "label": "com.anthony.waple-to-music",
       "evidence": "log_mtime",
-      "state": "active",
+      "state": "retired",
       "severity": "digest",
       "interval_minutes": 30,
       "max_silence_hours": 1.5,
       "path": "/Users/anthony/.waple-to-music/agent.out",
       "detail": "drop",
-      "needs_mac": true
+      "needs_mac": true,
+      "notes": "Retired: its LaunchAgent was removed around 2026-12-04."
     },
     {
       "id": "personal-plaud",

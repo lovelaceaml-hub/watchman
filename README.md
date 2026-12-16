@@ -16,7 +16,7 @@ to your phone, but only
 if something is wrong. **Silence means everything is fine.** It never sends a "nothing to
 report" message, because a notification you learn to ignore is worse than none.
 
-It checks eight things:
+It checks nine things:
 
 | Check | What it catches |
 |---|---|
@@ -27,6 +27,7 @@ It checks eight things:
 | Not answering | A local app that should be running and isn't |
 | Runaway log file | A log growing out of control because something is failing repeatedly |
 | Not saved / not backed up | Work that exists only on this Mac |
+| Out of date on this Mac | Projects missing updates that were merged on GitHub more than a day ago. `scripts/update-projects.sh` brings them up to date where that is safe |
 | Storage low | Free space under 20 GB (urgent under 10 GB), so the Mac never fills up mid-task |
 
 A lighter companion job, `com.anthony.watchman-disk`, runs `watchman.py --disk-only`

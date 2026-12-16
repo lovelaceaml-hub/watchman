@@ -688,6 +688,37 @@ class TestAtRiskSummarising(unittest.TestCase):
         self.assertIn("and 8 more", dirty[0])
 
 
+class TestBehindGitHub(unittest.TestCase):
+    def check(self, times):
+        issues = []
+        original = (w.run, w.HOME, dict(w.CONFIG))
+        tmp = Path(tempfile.mkdtemp())
+        for name in times:
+            (tmp / "Projects" / name / ".git").mkdir(parents=True)
+        w.CONFIG["extra_repos"] = ["not-there"]
+        w.HOME = tmp
+        w.run = lambda cmd, cwd=None, timeout=20: times[cwd.name] if "log" in cmd else ""
+        try:
+            w.check_behind_github(issues)
+        finally:
+            w.run, w.HOME = original[0], original[1]
+            w.CONFIG.clear()
+            w.CONFIG.update(original[2])
+        return issues
+
+    def stamp(self, hours):
+        return f"{int(w.NOW.timestamp() - hours * 3600)}\n"
+
+    def test_old_missing_commits_are_one_line(self):
+        issues = self.check({"a": self.stamp(200) + self.stamp(1), "b": self.stamp(30)})
+        self.assertEqual([k for k, _ in issues], ["behind"])
+        self.assertIn("2 project(s)", issues[0][1])
+        self.assertIn("a (2)", issues[0][1])
+
+    def test_current_or_freshly_merged_projects_are_quiet(self):
+        self.assertEqual(self.check({"a": "", "b": self.stamp(2)}), [])
+
+
 def _fake_disk_usage(free_gb):
     """A shutil.disk_usage stand-in reporting the given free space, in GB."""
     total = 500 * 1024 ** 3
@@ -942,7 +973,7 @@ except ImportError:  # pragma: no cover
     jsonschema = None
 
 # The labels fleet-health's fleet-manifest.json covered on 2026-10-06, less the
-# five jobs retired on 2026-11-03. fleet-status.json must list exactly these.
+# five jobs retired on 2026-11-03 and waple-to-music, retired in December. fleet-status.json must list exactly these.
 FLEET_HEALTH_LABELS = {
     "com.anthony.song-ingest", "com.anthony.church-announcements",
     "com.anthony.church-announcements-summary", "com.anthony.ai-system-audit",
@@ -952,7 +983,7 @@ FLEET_HEALTH_LABELS = {
     "com.anthony.session-log-archive",
     "com.anthony.om-reporting-ingest", "com.anthony.ai-usage-claude-refresh",
     "com.anthony.ai-usage-collector",
-    "com.anthony.waple-to-music", "com.anthony.browser-shield.refresh-archive",
+    "com.anthony.browser-shield.refresh-archive",
     "com.anthony.browser-shield.watv-emergency-archive", "com.anthony.browser-shield.helper",
     "com.anthony.personal-plaud",
     "com.anthony.ai-usage-app", "com.anthony.the-room",
@@ -1093,6 +1124,13 @@ class TestRecordStatus(unittest.TestCase):
 
 class _LedgerCase(unittest.TestCase):
     def setUp(self):
+        # These tests exercise the work-job rules, so they must not depend on
+        # whether those jobs happen to be paused in the real manifest.
+        original_manifest = w.MANIFEST
+        self.addCleanup(setattr, w, "MANIFEST", original_manifest)
+        w.MANIFEST = copy.deepcopy(original_manifest)
+        for entry_id in ("work-ingest", "work-deposits", "work-insights"):
+            _entry(w.MANIFEST, entry_id)["state"] = "active"
         self.tmp = Path(tempfile.mkdtemp())
         self.saved = (w.HEARTBEATS, w.HEARTBEAT_ARCHIVE_DIR, w.NOW)
         w.HEARTBEATS = self.tmp / "heartbeats.jsonl"

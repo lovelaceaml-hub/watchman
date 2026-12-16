@@ -74,7 +74,10 @@
         "unauthorized",
         "refresh token",
         "session expired",
-        "invalid api key"
+        "invalid api key",
+        "claude auth login",
+        "claude setup-token",
+        "cannot be renewed"
       ]
     }
   ],

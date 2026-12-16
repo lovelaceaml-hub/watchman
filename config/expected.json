@@ -272,6 +272,23 @@
       "notes": "Replaces the heartbeat_failure_ignored_jobs entry: two failed weeks in a row now alert."
     },
     {
+      "id": "claude-runner-health",
+      "host": "mac",
+      "label": "com.anthony.claude-runner-health",
+      "evidence": "heartbeat",
+      "state": "active",
+      "severity": "high",
+      "schedule": {
+        "cron": "45 7 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 30,
+      "detail": "allow",
+      "needs_mac": true,
+      "notes": "automation-scripts bin/claude-run --health: one tiny Haiku prompt through the shared Claude runner. A fail means every unattended Claude job (Docs Scout, Plaud, Church summary, My Memo) is about to fail: signed out or limit reached. Detail holds only status, sign-in kind and the CLI's sign-in or limit line."
+    },
+    {
       "id": "work-ingest",
       "host": "mac",
       "ledger_job": "om-reporting-base-ingest",

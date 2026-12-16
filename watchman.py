@@ -682,6 +682,35 @@ def check_at_risk_work(issues: list) -> None:
     summarise(unpushed_repos, "unpushed", "have work not backed up to GitHub")
 
 
+def check_behind_github(issues: list) -> None:
+    """Merged work on GitHub that never reached this Mac.
+
+    Cloud sessions merge into main, and scheduled jobs run the copy on this
+    Mac. On 15 December 2026 about thirty projects were behind, some by a
+    week, including a merged security fix. Only commits more than a day old
+    count, so a merge from this morning stays quiet. A failed fetch (no
+    network) compares against the last known state and never alarms by itself.
+    """
+    cutoff = NOW.timestamp() - CONFIG.get("behind_github_hours", 24) * 3600
+    behind: list[str] = []
+    repos = [p for p in (HOME / "Projects").iterdir() if not p.is_symlink()]
+    repos += [HOME / extra for extra in CONFIG.get("extra_repos", [])]
+    for repo in sorted(repos):
+        if not (repo / ".git").is_dir() or repo.name in CONFIG["ignore_repos"]:
+            continue
+        run(["git", "fetch", "--quiet"], cwd=repo)
+        times = run(["git", "log", "--format=%ct", "HEAD..@{u}"], cwd=repo).split()
+        if any(t.isdigit() and int(t) < cutoff for t in times):
+            behind.append(f"{repo.name} ({len(times)})")
+    if behind:
+        more = f" and {len(behind) - 4} more" if len(behind) > 4 else ""
+        issues.append((
+            "behind",
+            f"{len(behind)} project(s) on this Mac are missing updates already merged on GitHub: "
+            f"{', '.join(behind[:4])}{more}. Run scripts/update-projects.sh in Watchman.",
+        ))
+
+
 def check_production_branches(issues: list) -> None:
     """Only for apps documented as deployed from main (see CREATION-GUIDE)."""
     for name in CONFIG["production_from_main"]:
@@ -851,6 +880,7 @@ HEADINGS = {
     "branch": "Live code not on main",
     "uncommitted": "Not saved",
     "unpushed": "Not backed up",
+    "behind": "Out of date on this Mac",
     "watchman": "Watchman itself",
 }
 ORDER = list(HEADINGS)
@@ -1229,6 +1259,7 @@ def main() -> int:
         ("log size", lambda: check_big_logs(issues)),
         ("live branches", lambda: check_production_branches(issues)),
         ("unsaved work", lambda: check_at_risk_work(issues)),
+        ("behind GitHub", lambda: check_behind_github(issues)),
     ]
     run_guarded(checks, issues)
     # If the launchd check crashed, keep the old crash-loop baseline so the

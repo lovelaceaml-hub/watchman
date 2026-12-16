@@ -50,6 +50,16 @@
   "ignore_repos": [
     "the-room-teamtest-FWrJoB"
   ],
+  "_extra_repos_comment": "Checkouts outside ~/Projects that the behind-GitHub check also covers. Paths are relative to the home folder.",
+  "extra_repos": [
+    ".claude",
+    ".claude/skills",
+    "Automation",
+    "OM - Revenue Cycle Management",
+    "tools/church-announcements",
+    "tools/song-ingest"
+  ],
+  "behind_github_hours": 24,
   "_cli_signin_comment": "The logged-in CLIs the background writing jobs shell out to. Probed with an empty environment, the same way those jobs spawn them. Only an auth-shaped failure is reported: a dead network fails the probe too, and reading that as an expired sign-in is the mistake that left a stale 'sign in again' task on the finish list for three weeks.",
   "cli_signin_checks": [
     {

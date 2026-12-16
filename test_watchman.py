@@ -565,6 +565,18 @@ class TestCliSignInProbe(unittest.TestCase):
         issues = self.run_probe(result=self.Result(1, stdout="Please run /login to continue"))
         self.assertEqual(len(issues), 1)
 
+    def test_the_live_config_recognises_a_login_past_its_time_limit(self):
+        # The message of 10 December 2026, which matched no marker for five days.
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"), encoding="utf-8") as fh:
+            live = json.load(fh)["cli_signin_checks"][0]
+        message = (
+            "Failed to authenticate: this login reached its time limit and cannot be renewed. "
+            "Run `claude auth login` or `claude setup-token`"
+        ).lower()
+        self.assertTrue(any(marker in message for marker in live["auth_error_markers"]))
+        network = "fetch failed: could not resolve host api.anthropic.com"
+        self.assertFalse(any(marker in network for marker in live["auth_error_markers"]))
+
     def test_a_dead_network_is_not_reported_as_a_sign_out(self):
         issues = self.run_probe(
             result=self.Result(1, stderr="fetch failed: could not resolve host api.anthropic.com")

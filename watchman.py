@@ -899,6 +899,61 @@ def run_guarded(checks: list, issues: list) -> None:
             issues.append(("watchman", f"the {name} check crashed ({type(exc).__name__}: {exc})"))
 
 
+def issue_key(kind: str, message: str) -> str:
+    """The same problem on a later run, whatever its counts say today.
+
+    "failed on its last 6 runs" and "failed on its last 7 runs" are one
+    problem, so digits are ignored. A list that gains or loses a name is a
+    change and reads as new.
+    """
+    return f"{kind}|{re.sub(r'[0-9][0-9.,:]*', '#', message)}"
+
+
+def plan_push(issues: list, state: dict) -> dict:
+    """Decide what, if anything, is worth interrupting Anthony for.
+
+    Until 15 December 2026 every run pushed the whole list at high priority.
+    The same 11 to 15 lines arrived twice a day, and real failures then sat
+    unread for 6 to 16 days. Now a push goes out only when something is new,
+    or once a day as a quiet reminder of what is still waiting.
+    """
+    known = state.get("issues", {})
+    seen = {}
+    fresh = []
+    for kind, message in issues:
+        key = issue_key(kind, message)
+        seen[key] = known.get(key, NOW.isoformat())
+        if key not in known:
+            fresh.append((kind, message))
+    cleared = len([k for k in known if k not in seen])
+    last = parse_ts(state.get("last_push", ""))
+    quiet_hours = CONFIG.get("repeat_reminder_hours", 24)
+    reminder_due = bool(issues) and (last is None or (NOW - last).total_seconds() >= quiet_hours * 3600)
+    return {
+        "seen": seen,
+        "fresh": fresh,
+        "cleared": cleared,
+        "send": bool(fresh) or reminder_due,
+    }
+
+
+def push_text(issues: list, plan: dict) -> tuple[str, str]:
+    fresh = plan["fresh"]
+    waiting = len(issues) - len(fresh)
+    if fresh:
+        title = f"{len(fresh)} new thing{'s' if len(fresh) != 1 else ''} need{'s' if len(fresh) == 1 else ''} you"
+        body = build_report(fresh)
+        if waiting:
+            oldest = min(plan["seen"].values())[:10]
+            body += f"\n\n{waiting} older item{'s' if waiting != 1 else ''} still waiting, the oldest since {oldest}."
+    else:
+        title = f"Still waiting: {len(issues)} thing{'s' if len(issues) != 1 else ''} (nothing new)"
+        body = build_report(issues)
+    if plan["cleared"]:
+        body += f"\n\nCleared since last time: {plan['cleared']}."
+    return title, body
+
+
 def build_report(issues: list) -> str:
     if not issues:
         return "All clear — nothing needs you."
@@ -1286,16 +1341,20 @@ def main() -> int:
         print(f"watchman: could not write {FLEET_STATUS_OUT}: {exc}", file=sys.stderr)
 
     delivery = ""
-    if issues:
-        urgent = any(k in ("crashloop", "service", "missing", "watchman") for k, _ in issues)
-        sent = notify(
-            f"{len(issues)} thing{'s' if len(issues) != 1 else ''} need you",
-            report,
-            "high" if urgent else "default",
-        )
+    plan = plan_push(issues, state)
+    new_state["issues"] = plan["seen"]
+    new_state["last_push"] = state.get("last_push", "")
+    if issues and plan["send"]:
+        # Only a new problem can be urgent. A week-old one is a reminder.
+        urgent = any(k in ("crashloop", "service", "missing", "watchman") for k, _ in plan["fresh"])
+        title, body = push_text(issues, plan)
+        sent = notify(title, body, "high" if urgent else ("default" if plan["fresh"] else "low"))
+        new_state["last_push"] = NOW.isoformat()
         # "accepted" is the honest word: ntfy returning 2xx proves the server
         # took the message, not that a phone was subscribed to receive it.
         delivery = ", push accepted" if sent else ", PUSH REJECTED (Mac banner only)"
+    elif issues:
+        delivery = ", nothing new so no push"
 
     new_state["last_run"] = NOW.isoformat()
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)

@@ -688,6 +688,52 @@ class TestAtRiskSummarising(unittest.TestCase):
         self.assertIn("and 8 more", dirty[0])
 
 
+class TestQuietRepeats(unittest.TestCase):
+    """A push only for something new, and one quiet reminder a day."""
+
+    OLD = [("failing", "docs-scout-daily reported a failure on its last 6 runs")]
+
+    def state(self, issues, hours_since_push):
+        seen = {w.issue_key(k, m): "2026-12-10T08:00:00+00:00" for k, m in issues}
+        return {"issues": seen, "last_push": (w.NOW - timedelta(hours=hours_since_push)).isoformat()}
+
+    def test_a_first_run_sends_everything_as_new(self):
+        plan = w.plan_push(self.OLD, {})
+        self.assertTrue(plan["send"])
+        self.assertEqual(plan["fresh"], self.OLD)
+
+    def test_the_same_problem_with_a_higher_count_is_not_new(self):
+        today = [("failing", "docs-scout-daily reported a failure on its last 7 runs")]
+        plan = w.plan_push(today, self.state(self.OLD, 5))
+        self.assertEqual(plan["fresh"], [])
+        self.assertFalse(plan["send"])
+        self.assertEqual(plan["seen"][w.issue_key(*today[0])], "2026-12-10T08:00:00+00:00")
+
+    def test_a_new_problem_is_sent_at_once_and_named_first(self):
+        new = ("stopped", "personal-plaud (com.anthony.personal-plaud) is not running")
+        plan = w.plan_push(self.OLD + [new], self.state(self.OLD, 1))
+        self.assertTrue(plan["send"])
+        self.assertEqual(plan["fresh"], [new])
+        title, body = w.push_text(self.OLD + [new], plan)
+        self.assertIn("1 new thing needs you", title)
+        self.assertIn("personal-plaud", body)
+        self.assertNotIn("docs-scout-daily", body)
+        self.assertIn("1 older item still waiting, the oldest since 2026-12-10", body)
+
+    def test_old_problems_are_repeated_once_a_day(self):
+        plan = w.plan_push(self.OLD, self.state(self.OLD, 25))
+        self.assertTrue(plan["send"])
+        title, body = w.push_text(self.OLD, plan)
+        self.assertIn("nothing new", title)
+        self.assertIn("docs-scout-daily", body)
+
+    def test_a_fixed_problem_is_counted_and_forgotten(self):
+        plan = w.plan_push([], self.state(self.OLD, 1))
+        self.assertEqual(plan["cleared"], 1)
+        self.assertEqual(plan["seen"], {})
+        self.assertFalse(plan["send"])
+
+
 class TestBehindGitHub(unittest.TestCase):
     def check(self, times):
         issues = []

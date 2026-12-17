@@ -1425,14 +1425,14 @@ class TestBeaconBatch(_LedgerCase):
     def test_work_jobs_go_out_under_neutral_ids_without_detail(self):
         self.ledger({"job": "om-reporting-base-ingest", "ts": "2026-10-06T06:00:00Z", "ok": None,
                      "status": "ok", "detail": "secret-ish counts"},
-                    {"job": "wmc-filepull", "ts": "2026-10-06T06:00:00Z", "ok": True,
+                    {"job": "wmc-sabbath-weekly", "ts": "2026-10-06T06:00:00Z", "ok": True,
                      "detail": "pulled 3"})
         beats, _ = self.batch()
         payload = json.dumps(beats)
         self.assertIn('"work-ingest"', payload)
-        self.assertIn('"work-filepull"', payload)
+        self.assertIn('"work-weekly-pull"', payload)
         self.assertNotIn("om-reporting", payload)
-        self.assertNotIn("wmc-filepull", payload)
+        self.assertNotIn("wmc-sabbath-weekly", payload)
         self.assertNotIn("detail", payload)
 
     def test_detail_is_sent_only_where_allowed_and_cleaned(self):

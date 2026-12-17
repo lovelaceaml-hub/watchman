@@ -309,14 +309,14 @@
       "ledger_job": "wmc-filepull",
       "label": "com.wmcacademy.filepull",
       "evidence": "heartbeat",
-      "state": "active",
+      "state": "paused",
       "severity": "default",
       "schedule": null,
       "interval_minutes": 1440,
       "max_silence_hours": 360,
       "detail": "drop",
       "needs_mac": true,
-      "notes": "Event-driven (WatchPaths). Neutral id."
+      "notes": "Deliberately unloaded 2026-12-15: work-weekly-pull (com.anthony.wmc-sabbath-weekly) replaced it. It was event-driven (WatchPaths). Neutral id."
     },
     {
       "id": "work-weekly-pull",
@@ -413,14 +413,18 @@
       "host": "mac",
       "label": "com.anthony.om-rcm-deposits",
       "evidence": "log_mtime",
-      "state": "paused",
+      "state": "active",
       "severity": "default",
-      "interval_minutes": 30,
-      "max_silence_hours": 2.0,
+      "schedule": {
+        "cron": "0 7 * * *",
+        "tz": "America/Los_Angeles"
+      },
+      "interval_minutes": 1440,
+      "max_silence_hours": 30,
       "path": "/Users/anthony/Library/Logs/om-rcm-deposits.log",
       "detail": "drop",
       "needs_mac": true,
-      "notes": "Paused 2026-12-09: Anthony stopped the automatic OptimuMedicine downloads and the job is disabled in launchd. Set back to active when it is switched on again. Neutral id. The log is read for its modification time only, never its contents."
+      "notes": "Switched back on 2026-12-16, once a day at 7:00 AM (it was paused 2026-12-09 to 2026-12-16). Neutral id. The log is read for its modification time only, never its contents."
     },
     {
       "id": "work-insights",
